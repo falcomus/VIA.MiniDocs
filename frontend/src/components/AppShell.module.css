@@ -36,9 +36,11 @@
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-left: auto;
   flex: none;
+  max-width: 100%;
 }
 .button {
   display: inline-flex;

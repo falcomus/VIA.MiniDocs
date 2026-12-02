@@ -32,6 +32,11 @@ export class ApiClient {
   private tokenRequest: Promise<string> | null = null;
   private controller = new AbortController();
 
+  /** Lifetime of requests and client-side work associated with this authentication epoch. */
+  get sessionSignal(): AbortSignal {
+    return this.controller.signal;
+  }
+
   reset() {
     this.controller.abort();
     this.controller = new AbortController();
@@ -51,6 +56,7 @@ export class ApiClient {
     const signal = scope
       ? AbortSignal.any([this.controller.signal, scope])
       : this.controller.signal;
+    signal.throwIfAborted();
     if (method !== 'GET' && !this.csrf) {
       const pending =
         this.tokenRequest ??
@@ -69,7 +75,8 @@ export class ApiClient {
     }
     const requestHeaders: Record<string, string> = { ...headers };
     if (method !== 'GET') requestHeaders['X-CSRF-TOKEN'] = this.csrf!;
-    if (body !== undefined) requestHeaders['Content-Type'] = 'application/json';
+    const multipart = typeof FormData !== 'undefined' && body instanceof FormData;
+    if (body !== undefined && !multipart) requestHeaders['Content-Type'] = 'application/json';
     const response = await fetch(path, {
       method,
       credentials: 'same-origin',
@@ -77,7 +84,7 @@ export class ApiClient {
       redirect: 'error',
       signal,
       headers: requestHeaders,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }),
     });
     if (signal.aborted) throw new DOMException('Abgebrochen', 'AbortError');
     if (!response.ok) {

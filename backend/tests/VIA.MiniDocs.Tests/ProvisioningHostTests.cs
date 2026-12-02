@@ -78,7 +78,8 @@ public sealed partial class SessionHostTests
     {
       Assert.Equal(workspace, item.GetProperty("workspaceId").GetGuid());
       Assert.Equal(expected, item.GetProperty("state").GetString());
-      Assert.Equal(new[] { "state", "updatedAt", "workspaceId" }, item.EnumerateObject().Select(p => p.Name).Order());
+      Assert.Equal("target", item.GetProperty("userName").GetString());
+      Assert.Equal(new[] { "state", "updatedAt", "userName", "workspaceId" }, item.EnumerateObject().Select(p => p.Name).Order());
     }
 
     var pending = await RequestAsync(client, HttpMethod.Get, status, session);

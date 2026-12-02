@@ -11,6 +11,7 @@ public enum ProvisioningDecision { Accepted, Missing, Forbidden, Conflict, Uncer
 public sealed class ProvisioningView
 {
   public Guid WorkspaceId { get; set; }
+  public string? UserName { get; set; }
   public string State { get; set; } = "";
   public DateTime UpdatedAt { get; set; }
 }
@@ -149,7 +150,7 @@ public sealed class ProvisioningAdministration
   }
 
   private IQueryable<ProvisioningView> Views() => db.Database.SqlQueryRaw<ProvisioningView>("""
-      SELECT w.id AS "WorkspaceId", coalesce(op.status, 'pending_invitation') AS "State",
+      SELECT w.id AS "WorkspaceId", u.user_name AS "UserName", coalesce(op.status, 'pending_invitation') AS "State",
         coalesce(op.updated_at, w.updated_at) AS "UpdatedAt"
       FROM minidocs.workspaces w
       JOIN minidocs.identity_users u ON u.id = w.owner_user_id AND u.account_kind = 'regular'

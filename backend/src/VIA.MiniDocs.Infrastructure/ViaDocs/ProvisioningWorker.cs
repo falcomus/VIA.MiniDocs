@@ -64,6 +64,8 @@ internal sealed class ProvisioningWorker(IServiceScopeFactory scopes, IOptions<P
 {
   private ProvisioningOptions Settings => options.Value;
   private Guid? after;
+  private Guid? afterUnprepared;
+  private DateTimeOffset nextIssuance;
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
@@ -103,6 +105,53 @@ internal sealed class ProvisioningWorker(IServiceScopeFactory scopes, IOptions<P
       MaxDegreeOfParallelism = Settings.ParallelAttempts,
       CancellationToken = stoppingToken
     }, RunCandidateAsync);
+    await PrepareNextAutomaticallyAsync(stoppingToken);
+  }
+
+  private async Task PrepareNextAutomaticallyAsync(CancellationToken token)
+  {
+    if (!Settings.Enabled || !client.Value.AutomaticInvitations || transport.InvitationUnavailable ||
+        clock.GetUtcNow() < nextIssuance) return;
+    try
+    {
+      // Process at most one new workspace per poll, independently of registration/recovery leases.
+      var row = await WithScopeAsync((service, ct) => service.GetRequiredService<ProvisioningReadStore>()
+          .NextUnpreparedAsync(afterUnprepared, ct), token);
+      if (row is null)
+      {
+        afterUnprepared = null;
+        return;
+      }
+      afterUnprepared = row.WorkspaceId;
+      var account = Guid.NewGuid();
+      var operation = Guid.NewGuid();
+      var secret = protection.CreateCredential(row.WorkspaceId, account, 1);
+      var issued = await transport.CreateInvitationAsync(token);
+      if (issued is not ViaDocsResult<ViaDocsInvitation>.Success success)
+      {
+        var error = ((ViaDocsResult<ViaDocsInvitation>.Failure)issued).Error;
+        // A lost issuance response may leave an unused 24-hour invitation, never a remote account.
+        // Do not hammer the invitation endpoint on invalid credentials, outages or rate limits.
+        nextIssuance = clock.GetUtcNow().AddSeconds(Math.Max(60, error.RetryAfter?.TotalSeconds ?? 0));
+        LogFailure(issued);
+        return;
+      }
+      token.ThrowIfCancellationRequested();
+      var invitation = protection.ProtectInvitation(row.WorkspaceId, operation, success.Value.Token);
+      // The existing command serializes the workspace and rechecks the owner and pending state.
+      // A losing concurrent worker only leaves an unused expiring invitation; it cannot redeem it.
+      await WriteAsync((db, ct) => ProvisioningPersistence.TryPrepareAsync(db, row.WorkspaceId, account,
+          operation, ProvisioningReadStore.TechnicalName(row.WorkspaceId), secret, invitation, ct), value => value, token);
+      // A subsequent iteration reads committed ready state and uses the existing registration fence.
+    }
+    catch (Exception error) when (Recoverable(error) || error is CryptographicException)
+    {
+      if (!token.IsCancellationRequested)
+      {
+        nextIssuance = clock.GetUtcNow().AddMinutes(1);
+        logger.LogWarning("Automatic technical invitation preparation ended without a confirmed result.");
+      }
+    }
   }
 
   private async ValueTask RunCandidateAsync(ProvisioningSnapshot row, CancellationToken stoppingToken)

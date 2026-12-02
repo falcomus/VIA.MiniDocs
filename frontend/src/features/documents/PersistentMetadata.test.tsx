@@ -28,6 +28,7 @@ function setup() {
     vi.fn(async (path: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
       if (path.endsWith('/antiforgery')) return json({ requestToken: 'csrf' });
+      if (path === '/api/v1/upload-requests/recovery') return json({ requestId: null });
       if (method === 'GET') {
         if (readsFail) return json({ code: 'dependency_unavailable' }, 503);
         if (path.endsWith('/topics')) return json([{ topic, etag: topic.etag }]);
@@ -44,7 +45,7 @@ function setup() {
   );
   const api = new ApiClient();
   const recheck = vi.fn();
-  const hook = renderHook(() => usePersistentWorkspace(api, 'test-workspace', recheck));
+  const hook = renderHook(() => usePersistentWorkspace(api, 'test-workspace', recheck, 0, 'user'));
   return {
     ...hook,
     writes,

@@ -1,0 +1,96 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(16, 24, 40, 0.42);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.dialog {
+  background: var(--panel);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  width: min(660px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dialog h2,
+.dialog p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dialog h2 {
+  font-size: 17px;
+}
+.section {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.section legend,
+.section label {
+  font-weight: 600;
+}
+.section input,
+.section select {
+  max-width: 100%;
+}
+.section select {
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--text);
+}
+.dialog button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  cursor: pointer;
+}
+.dialog button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.metadata {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.metadata dt {
+  font-weight: 600;
+}
+.metadata dd {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+}
+.confirm {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.confirm p {
+  width: 100%;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

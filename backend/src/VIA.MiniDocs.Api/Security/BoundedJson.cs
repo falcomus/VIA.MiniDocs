@@ -13,16 +13,19 @@ internal static class BoundedJson
   };
 
   internal static async Task<(T? Input, IResult? Error)> ReadAsync<T>(HttpContext context, CancellationToken token)
+      where T : class => await ReadAsync<T>(context, MaximumBytes, token);
+
+  internal static async Task<(T? Input, IResult? Error)> ReadAsync<T>(HttpContext context, int maximumBytes, CancellationToken token)
       where T : class
   {
     if (!context.Request.HasJsonContentType())
       return (null, SessionHttp.Problem(context, 415, "unsupported_media_type", "A JSON request is required."));
-    if (context.Request.ContentLength > MaximumBytes) return (null, TooLarge(context));
-    var buffer = new byte[MaximumBytes + 1];
+    if (context.Request.ContentLength > maximumBytes) return (null, TooLarge(context));
+    var buffer = new byte[maximumBytes + 1];
     try
     {
       var length = await context.Request.Body.ReadAtLeastAsync(buffer, buffer.Length, false, token);
-      if (length > MaximumBytes) return (null, TooLarge(context));
+      if (length > maximumBytes) return (null, TooLarge(context));
       var input = JsonSerializer.Deserialize<T>(buffer.AsSpan(0, length), Options);
       return input is null ? (null, Invalid(context)) : (input, null);
     }

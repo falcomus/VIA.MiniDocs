@@ -12,6 +12,8 @@ DECLARE
   d4 boolean;
   d4c boolean;
   d6 boolean;
+  d5 boolean;
+  d7_pending boolean;
   sibling_names boolean;
   expected record;
   item record;
@@ -33,6 +35,10 @@ BEGIN
     WHERE "MigrationId" = '20261128100000_WorkspaceMetadata') INTO d6;
   SELECT EXISTS (SELECT 1 FROM public."__EFMigrationsHistory"
     WHERE "MigrationId" = '20261128110000_TopicSiblingNames') INTO sibling_names;
+  SELECT EXISTS (SELECT 1 FROM public."__EFMigrationsHistory"
+    WHERE "MigrationId" = '20261128120000_FileUploads') INTO d5;
+  SELECT EXISTS (SELECT 1 FROM public."__EFMigrationsHistory"
+    WHERE "MigrationId" = '20261130114000_PendingTranscriptIntake') INTO d7_pending;
   IF d4 AND bootstrap IS NULL THEN RAISE EXCEPTION 'MiniDocs gate: missing bootstrap principal'; END IF;
   IF bootstrap IS NOT NULL THEN
     protected_roles := array_append(protected_roles, bootstrap);
@@ -142,6 +148,8 @@ BEGIN
           ('identity_sessions', 'writer', 'UPDATE', 'idle_until revoked_at'),
           ('tags', 'writer', 'INSERT', CASE WHEN d6 THEN 'id workspace_id name name_key description color' END),
           ('tags', 'writer', 'UPDATE', CASE WHEN d6 THEN 'version name name_key description color updated_at' ELSE 'version' END),
+          ('pending_transcripts', 'writer', 'INSERT', CASE WHEN d7_pending THEN 'id workspace_id file_name source_name meta_date meta_topic meta_title meta_tags imported_at status' END),
+          ('pending_transcript_pages', 'writer', 'INSERT', CASE WHEN d7_pending THEN 'workspace_id pending_id page_no text' END),
           ('pending_transcripts', 'writer', 'UPDATE', 'version status updated_at source_name meta_date meta_topic meta_title meta_tags')
         ) c(table_name, principal, privilege, rights)
         WHERE c.table_name = expected.table_name AND c.privilege = right_name
@@ -181,6 +189,8 @@ BEGIN
   PERFORM 'minidocs.identity_role_claims_id_seq'::regclass, 'minidocs.identity_user_claims_id_seq'::regclass;
 
   FOR expected IN SELECT * FROM (VALUES
+    ('minidocs.command_d7_create_pending(uuid, uuid, text, text, text, text, text, text, integer[], text[])', 'writer', 'boolean', 'plpgsql', 'v', true, true, false,'5aad722ccf2eded952911b6d0299a495213c1745840b2352c81b919a5b1669fb'),
+    ('minidocs.command_d7_discard_pending(uuid, uuid, bigint)', 'writer', 'boolean', 'plpgsql', 'v', true, true, false,'707c18d93f1a4a033e37d124d518447b33fe64f8cc24b0add4d41e5662a7088e'),
     ('minidocs.assert_provisioning_complete(uuid)', 'migrator', 'void', 'plpgsql', 'v', false, false, true,'1b0df968d455d1effb6d86833a9a127f074f6f66f5dba697c062982b404b1969'),
     ('minidocs.assert_transcript_integrity(uuid, uuid)', 'migrator', 'void', 'plpgsql', 'v', false, false, true,'7f72189a86d9e3474eae9689219e813b7abbf829659cdaf663bd4dd9d188deb7'),
     ('minidocs.assert_upload_reservation(uuid, uuid)', 'migrator', 'void', 'plpgsql', 'v', false, false, true,'6cba167e60b54901834e0c2e3d1d56fca14302d245f921247149e9eaa10042d7'),
@@ -261,12 +271,16 @@ BEGIN
     ('minidocs.command_set_account_disabled(uuid, text, bytea, uuid, text, text[], boolean)', 'writer', 'smallint', 'plpgsql', 'v', true, true, false, CASE WHEN d4c THEN '518be3fb466b2c484a6807e2e6260f4b0f1a833ffd5a4aaa83fa30eaf619d957' ELSE '1336a5281d40789ff41f1eb8eda0f39113dec0f1c759000913e2e18a3142bb41' END),
     ('minidocs.command_bootstrap_administrator(uuid, text, text, text)', 'writer', 'boolean', 'plpgsql', 'v', true, false, false, 'ef251e5a94a5981f0bc0000c7121706cb6eadbf76f1bd913887689bd936377f5'),
     ('minidocs.command_replace_technical_invitation(uuid, uuid, bigint, bytea)', 'writer', 'boolean', 'plpgsql', 'v', true, true, false, '43217b0459b1444ca36020179cccdde3254336c921151d658b5cb2885f6f7c61'),
+    ('minidocs.command_d5_reserve_upload(uuid, uuid, uuid, uuid, uuid, text, text, text, date, bytea)', 'writer', 'smallint', 'plpgsql', 'v', true, true, false, '75c1ebb31b0f788ed3dfef82fabea4d84902e7040581dd2b1d01c71dc9258f2e'),
+    ('minidocs.guard_d5_upload_dispatch()', 'writer', 'trigger', 'plpgsql', 'v', true, false, false, '3203c5f831c713cdef0d106e52fd8d458aff8aed71313a5ce45581033f854907'),
     ('minidocs.command_d6_lock(uuid)', 'writer', 'boolean', 'plpgsql', 'v', true, true, false, 'e0d22e989a31bf7f55c72c320a1a4d0dc88b61f55a80c1b9ca66f9756fcab750'),
     ('minidocs.command_d6_topic(uuid, uuid, bigint, text, uuid, boolean)', 'writer', 'boolean', 'plpgsql', 'v', true, true, false, CASE WHEN sibling_names THEN 'ca797bfd60fa7d7703916cf7de41d87a8135714063b4166098318fa29471b6e4' ELSE 'ab6927af2e79881ffd28edd70b25e2f0ad1cad44bf51c37d8ea18fcb47c37c08' END),
     ('minidocs.command_d6_tag(uuid, uuid, bigint, text, text, text)', 'writer', 'boolean', 'plpgsql', 'v', true, true, false, 'c4c616d5a6b7b546b96216f8cfee2660ab253d8957eb20cf7af7eb9bb6e4f097'),
     ('minidocs.command_d6_document(uuid, uuid, bigint, text, text, date, boolean)', 'writer', 'boolean', 'plpgsql', 'v', true, true, false, '160ee4bf1e19dc5736a5934b443e63e27d741b7c6014e4af462f503e0962d8ba')
   ) v(signature, owner_name, return_type, language_name, volatility, definer, runtime_execute, writer_grant, source_sha256)
-  WHERE (d6 OR NOT starts_with(signature, 'minidocs.command_d6_')) AND
+  WHERE (d7_pending OR NOT starts_with(signature, 'minidocs.command_d7_')) AND
+    (d5 OR signature NOT IN ('minidocs.command_d5_reserve_upload(uuid, uuid, uuid, uuid, uuid, text, text, text, date, bytea)', 'minidocs.guard_d5_upload_dispatch()')) AND
+    (d6 OR NOT starts_with(signature, 'minidocs.command_d6_')) AND
     (d4c OR signature NOT LIKE 'minidocs.command_replace_technical_invitation(%') AND
     (d4 OR signature NOT LIKE 'minidocs.%session%' AND
     signature NOT LIKE 'minidocs.lock_admin_authority(%' AND
@@ -338,12 +352,14 @@ BEGIN
     ('documents', 'check_document_transcript', 'check_transcript_integrity', 21, true, 'page_count,transcript_present'),
     ('transcript_pages', 'check_transcript_document', 'check_transcript_integrity', 21, true, ''),
     ('file_operations', 'check_completed_delete_receipt', 'check_completed_delete_receipt', 9, true, ''),
+    ('file_operations', 'guard_d5_upload_dispatch', 'guard_d5_upload_dispatch', 19, false, 'state'),
     ('file_operations', 'guard_file_transition', 'guard_file_transition', 19, false, 'state'),
     ('via_docs_accounts', 'guard_prepared_technical_identity', 'guard_prepared_technical_identity', 19, false, ''),
     ('provisioning_operations', 'guard_provisioning_transition', 'guard_provisioning_transition', 19, false, ''),
     ('pending_transcripts', 'check_pending_head_payload', 'check_pending_payload', 21, true, 'status'),
     ('pending_transcript_pages', 'check_pending_page_payload', 'check_pending_payload', 21, true, '')
   ) v(table_name, trigger_name, function_name, event_bits, delayed, columns)
+  WHERE d5 OR trigger_name <> 'guard_d5_upload_dispatch'
   LOOP
     object_id := to_regclass(format('minidocs.%I', expected.table_name));
     IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = object_id AND t.tgname = expected.trigger_name
@@ -508,6 +524,17 @@ END)$expr$),
       WHERE a.attrelid = 'minidocs.tags'::regclass AND a.attname = 'name_key'
         AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'text'::regtype AND a.attnotnull)
   THEN RAISE EXCEPTION 'MiniDocs gate: unexpected D2 column tags.name_key'; END IF;
+
+  IF d5 AND NOT EXISTS (SELECT 1 FROM pg_attribute a
+      WHERE a.attrelid = 'minidocs.file_operations'::regclass AND a.attname = 'request_metadata_hash'
+        AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'bytea'::regtype AND NOT a.attnotnull)
+  THEN RAISE EXCEPTION 'MiniDocs gate: unexpected D5 metadata fingerprint column'; END IF;
+  IF d5 AND NOT EXISTS (SELECT 1 FROM pg_constraint c
+      WHERE c.conrelid = 'minidocs.file_operations'::regclass AND c.conname = 'ck_d5_request_metadata_hash'
+        AND c.contype = 'c' AND c.convalidated AND NOT c.connoinherit
+        AND pg_get_expr(c.conbin, c.conrelid, true) =
+          'request_metadata_hash IS NULL OR kind = ''upload''::text AND octet_length(request_metadata_hash) = 32')
+  THEN RAISE EXCEPTION 'MiniDocs gate: unexpected D5 metadata fingerprint constraint'; END IF;
 
   -- Business uniqueness is just as important as existence of the named index.
   FOR expected IN SELECT * FROM (VALUES

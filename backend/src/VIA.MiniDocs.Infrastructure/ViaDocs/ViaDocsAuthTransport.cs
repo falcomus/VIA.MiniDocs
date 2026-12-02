@@ -20,6 +20,11 @@ internal sealed class ViaDocsAuthTransport(IHttpClientFactory factory, IOptions<
     {
         public override string ToString() => "[redacted]";
     }
+    private sealed record IssuedInvitation(string? Token, DateTimeOffset ExpiresUtc)
+    {
+        public override string ToString() => "[redacted]";
+    }
+
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         AllowDuplicateProperties = false
@@ -28,6 +33,59 @@ internal sealed class ViaDocsAuthTransport(IHttpClientFactory factory, IOptions<
     private int invitationUnavailable;
     private int active;
     internal bool InvitationUnavailable => Volatile.Read(ref invitationUnavailable) != 0;
+
+    /// <summary>Obtains an unused invitation, never an account. No automatic HTTP retry.</summary>
+    internal async Task<ViaDocsResult<ViaDocsInvitation>> CreateInvitationAsync(CancellationToken cancellation)
+    {
+        static ViaDocsResult<ViaDocsInvitation> Failure(ViaDocsFailureKind kind) =>
+            new ViaDocsResult<ViaDocsInvitation>.Failure(new(kind));
+        if (!Settings.AutomaticInvitations || Settings.Root is not { } root || InvitationUnavailable)
+            return Failure(ViaDocsFailureKind.Configuration);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(Settings.ShortRequestSeconds), clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellation);
+        var deadline = linked.Token;
+        try
+        {
+            using var client = factory.CreateClient(ViaDocsRegistration.AuthClientName);
+            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(root, "api/v1/applications/invitations"));
+            request.Version = HttpVersion.Version11;
+            request.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
+            request.Headers.ConnectionClose = true;
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            request.Headers.Add("X-VIA-Docs-Invitation-Key", Settings.InvitationKey!);
+            request.Content = SingleSendContent.Json("{}"u8.ToArray());
+            deadline.ThrowIfCancellationRequested();
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline);
+            if (response.StatusCode != HttpStatusCode.OK)
+                return new ViaDocsResult<ViaDocsInvitation>.Failure(Describe(response));
+            if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+                return Failure(ViaDocsFailureKind.Contract);
+            var bytes = await ReadBoundedAsync(response.Content, Settings.AuthBytes, deadline);
+            if (bytes is null) return Failure(ViaDocsFailureKind.Contract);
+            try
+            {
+                var issued = JsonSerializer.Deserialize<IssuedInvitation>(bytes, JsonOptions);
+                deadline.ThrowIfCancellationRequested();
+                if (issued is null || !ProvisioningProtection.IsInvitation(issued.Token) ||
+                    issued.ExpiresUtc <= clock.GetUtcNow().AddMinutes(5))
+                    return Failure(ViaDocsFailureKind.Contract);
+                return new ViaDocsResult<ViaDocsInvitation>.Success(new(issued.Token!));
+            }
+            finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
+        }
+        catch (OperationCanceledException)
+        {
+            return Failure(cancellation.IsCancellationRequested ? ViaDocsFailureKind.Cancellation : ViaDocsFailureKind.Timeout);
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException)
+        {
+            return Failure(ViaDocsFailureKind.Unavailable);
+        }
+        catch (JsonException)
+        {
+            return Failure(ViaDocsFailureKind.Contract);
+        }
+    }
 
     internal async Task<ViaDocsResult<ViaDocsSession>> SendLimitedAsync(Uri root, string name, Guid? expected,
         string secret, string? invitation, CancellationToken cancellation, CancellationToken deadline,

@@ -5,6 +5,7 @@ import { ApiClient, ApiError, errorMessage } from './api';
 import type { Login, Registration, Session } from './api';
 import { AppHeader } from '../../components/AppHeader';
 import styles from './AuthApp.module.css';
+import { clearUploadRecovery, uploadScope } from '../documents/uploadRecovery';
 
 const signedInInviteNotice =
   'Du bist bereits angemeldet. Melde dich ab und öffne den Einladungslink erneut, um ein neues Konto zu erstellen.';
@@ -20,6 +21,9 @@ export function AuthApp() {
   );
   const confirmedSession = useRef<Session | null>(null);
   const setSession = useCallback((view: { session: Session; generation: number } | null) => {
+    if (view?.session.workspaceStatus === 'active' && view.session.workspaceId)
+      clearUploadRecovery(uploadScope(view.session.userId, view.session.workspaceId));
+    else if (view) clearUploadRecovery();
     confirmedSession.current = view?.session ?? null;
     updateSession(view);
   }, []);
@@ -83,27 +87,42 @@ export function AuthApp() {
     api.reset();
   }, [api]);
 
-  const clear = useCallback(() => {
-    invalidate();
-    setSession(null);
-    setShowAdministration(false);
-    setError('');
-    setMessage('');
-    setBusy(false);
-    setLogoutUnknown(false);
-  }, [invalidate, setSession]);
+  const clear = useCallback(
+    (preserveUploadRecovery = false) => {
+      if (!preserveUploadRecovery) clearUploadRecovery();
+      invalidate();
+      setSession(null);
+      setShowAdministration(false);
+      setError('');
+      setMessage('');
+      setBusy(false);
+      setLogoutUnknown(false);
+    },
+    [invalidate, setSession],
+  );
 
   const refresh = useCallback(
-    async (preserveWorkspace = false) => {
+    async (preserveWorkspace = false, pendingPoll = false) => {
       if (logoutLocked.current || submission.current) return;
       const generation = epoch.current;
       if (sessionRead.current === generation) return;
       sessionRead.current = generation;
-      setLoading(true);
+      if (!pendingPoll) setLoading(true);
       try {
         const result = await api.request<Session>('/api/v1/session');
         if (generation === epoch.current && !logoutLocked.current) {
           const previous = confirmedSession.current;
+          if (pendingPoll && previous) {
+            if (
+              previous.userId !== result.data.userId ||
+              previous.workspaceId !== result.data.workspaceId
+            ) {
+              api.reset();
+              setShowAdministration(false);
+              setMessage('');
+            }
+            setError('');
+          }
           if (preserveWorkspace && previous) {
             const sameWorkspace =
               previous.userId === result.data.userId &&
@@ -124,14 +143,23 @@ export function AuthApp() {
           setSession({ session: result.data, generation });
         }
       } catch (failure) {
-        if (generation !== epoch.current) return;
-        if (preserveWorkspace) {
+        if (generation !== epoch.current || logoutLocked.current) return;
+        if (
+          pendingPoll &&
+          !(failure instanceof ApiError && (failure.status === 401 || failure.status === 403))
+        ) {
+          setError(
+            'Der Einrichtungsstatus ist momentan nicht erreichbar. Er wird automatisch erneut geprüft.',
+          );
+          return;
+        }
+        if (preserveWorkspace || pendingPoll) {
           api.reset();
           setShowAdministration(false);
           setMessage('');
         }
-        if (!(failure instanceof ApiError && failure.status === 401))
-          setError(errorMessage(failure));
+        if (failure instanceof ApiError && failure.status === 401) clearUploadRecovery();
+        else setError(errorMessage(failure));
         setSession(null);
       } finally {
         if (generation === epoch.current) inviteDuringSessionCheck.current = false;
@@ -169,7 +197,7 @@ export function AuthApp() {
         if (document.visibilityState === 'visible') void refresh(true);
         return;
       }
-      clear();
+      clear(true);
       if (document.visibilityState === 'visible') void refresh();
     };
     document.addEventListener('visibilitychange', visibility);
@@ -181,6 +209,25 @@ export function AuthApp() {
       channel.current = null;
     };
   }, [clear, invalidate, refresh]);
+
+  // Only pending customers need polling. Never replay a registration or login request.
+  const waitingForWorkspace =
+    session?.workspaceStatus === 'pending' && !session.roles.includes('ADMINISTRATOR');
+  useEffect(() => {
+    if (!waitingForWorkspace) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      if (disposed) return;
+      if (document.visibilityState === 'visible') await refresh(false, true);
+      if (!disposed) timer = setTimeout(() => void check(), 5000);
+    }
+    timer = setTimeout(() => void check(), 5000);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [session?.userId, session?.workspaceId, waitingForWorkspace, refresh]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -206,11 +253,14 @@ export function AuthApp() {
         api.reset();
         setLinkToken('');
         setRegister(false);
-        setMessage('Registrierung abgeschlossen. Bitte melde dich an.');
+        setMessage(
+          'Registrierung abgeschlossen. Bitte melde dich an. Dein Speicher wird automatisch eingerichtet.',
+        );
       } else {
         const result = await api.request<Session>('/api/v1/session/login', 'POST', login);
         if (generation !== epoch.current) return;
         api.reset();
+        clearUploadRecovery();
         // Only a confirmed, current login may release an uncertain logout.
         logoutLocked.current = false;
         setSession({ session: result.data, generation });
@@ -239,6 +289,7 @@ export function AuthApp() {
       if (generation === epoch.current) {
         setBusy(false);
         if (revalidate && !logoutLocked.current) {
+          clearUploadRecovery();
           invalidate();
           setSession(null);
           void refresh();
@@ -250,6 +301,7 @@ export function AuthApp() {
   async function logout() {
     const generation = epoch.current;
     logoutLocked.current = true;
+    clearUploadRecovery();
     api.reset();
     setBusy(true);
     setError('');
@@ -300,6 +352,7 @@ export function AuthApp() {
             Administration
           </button>
         )}
+        <span className={styles.accountName}>{session.displayName}</span>
         <button type="button" disabled={busy} onClick={() => void logout()}>
           Abmelden
         </button>
@@ -318,6 +371,7 @@ export function AuthApp() {
             <PersistentApp
               key={`${session.userId}:${session.workspaceId}:${sessionView.generation}`}
               api={api}
+              userId={session.userId}
               workspaceId={session.workspaceId}
               revalidation={workspaceRevalidation}
               onSessionChanged={forbidden}
@@ -375,9 +429,15 @@ export function AuthApp() {
                 </button>
               </div>
               {session.workspaceStatus === 'pending' && (
-                <p>
-                  Dein Workspace wird eingerichtet. Die technische Bereitstellung steht noch aus.
-                </p>
+                <>
+                  <p role="status">
+                    Dein Workspace wird eingerichtet. Der Speicher wird automatisch verbunden.
+                  </p>
+                  <p className={styles.hint}>
+                    Sobald die Einrichtung abgeschlossen ist, öffnet sich die Dokumentübersicht. Du
+                    brauchst keine weitere Einladung.
+                  </p>
+                </>
               )}
               {session.workspaceStatus === 'suspended' && (
                 <p>Dein Workspace ist gesperrt. Bitte wende dich an die Administration.</p>

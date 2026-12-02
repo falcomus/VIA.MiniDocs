@@ -7,6 +7,7 @@ internal sealed class ViaDocsOptions
     public bool Enabled { get; set; }
     public string? BaseAddress { get; set; }
     public bool InvitationsEnabled { get; set; }
+    public string? InvitationKey { get; set; }
     public int ConnectSeconds { get; set; } = 5;
     public int ShortRequestSeconds { get; set; } = 15;
     public int DownloadHeadersSeconds { get; set; } = 15;
@@ -24,7 +25,14 @@ internal sealed class ViaDocsOptions
 
     internal Uri? Root => ParseRoot(BaseAddress);
 
+    // Optional, server-side only. Disabling VIA.Docs or invitations also disables automatic issuance.
+    internal bool AutomaticInvitations => Enabled && InvitationsEnabled && ValidInvitationKey(InvitationKey);
+
+    private static bool ValidInvitationKey(string? key) => key is { Length: >= 32 and <= 256 } &&
+        key.All(c => c is >= '!' and <= '~' && c != ',');
+
     internal bool IsValid() =>
+        (string.IsNullOrEmpty(InvitationKey) || ValidInvitationKey(InvitationKey)) &&
         (!Enabled || Root is not null) && (!InvitationsEnabled || Enabled) &&
         ConnectSeconds is > 0 and <= 60 && ShortRequestSeconds is > 0 and <= 120 &&
         ConnectSeconds <= ShortRequestSeconds &&

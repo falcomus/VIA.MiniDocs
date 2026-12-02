@@ -42,6 +42,22 @@ public sealed class ViaDocsAuthenticationTests
     public void RejectsAmbiguousOrUnsafeRoots(string root) =>
         Assert.False(new ViaDocsOptions { Enabled = true, BaseAddress = root }.IsValid());
 
+    [Theory]
+    [InlineData(null, true, false)]
+    [InlineData("", true, false)]
+    [InlineData("short", false, false)]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,", false, false)]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ", false, false)]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true, true)]
+    public void AutomaticInvitationRequiresAHeaderSafeDedicatedKey(string? key, bool valid, bool automatic)
+    {
+        var options = new ViaDocsOptions { Enabled = true, InvitationsEnabled = true, BaseAddress = Root, InvitationKey = key };
+        Assert.Equal(valid, options.IsValid());
+        Assert.Equal(automatic, options.AutomaticInvitations);
+        options.InvitationsEnabled = false;
+        Assert.False(options.AutomaticInvitations);
+    }
+
     [Fact]
     public async Task ValidatesCredentialsAndUsesFixedPrefixAndRoute()
     {

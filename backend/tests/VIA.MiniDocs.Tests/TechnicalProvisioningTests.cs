@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using VIA.MiniDocs.Application;
 using VIA.MiniDocs.Infrastructure;
@@ -62,6 +63,110 @@ public sealed partial class TechnicalProvisioningTests(PostgresTestDatabase fixt
     await rig.Worker().RunIterationAsync(default);
     Assert.Equal(1, rig.Auth.Redeems);
     Assert.Equal(1, rig.Auth.Finds);
+  }
+
+  [Fact]
+  public async Task AutomaticInvitationPersistsProtectedIdentityBeforeRegistrationAndActivatesOnce()
+  {
+    var key = new string('B', 64);
+    var application = Guid.NewGuid();
+    var calls = new List<string>();
+    string? registeredSecret = null;
+    using var transport = new AuthHandler(async (request, ct) =>
+    {
+      Assert.Equal(HttpMethod.Post, request.Method);
+      Assert.Equal("example.invalid", request.RequestUri!.Host);
+      var path = request.RequestUri.AbsolutePath;
+      calls.Add(path);
+      Assert.False(request.Headers.Contains("X-VIA-Docs-Registration-Key"));
+      if (path == "/api/v1/applications/invitations")
+      {
+        Assert.Equal(key, Assert.Single(request.Headers.GetValues("X-VIA-Docs-Invitation-Key")));
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+          Content = JsonContent.Create(new { token = Token, expiresUtc = DateTimeOffset.UtcNow.AddHours(24) })
+        };
+      }
+      Assert.False(request.Headers.Contains("X-VIA-Docs-Invitation-Key"));
+      var payload = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+      var name = payload.GetProperty("name").GetString()!;
+      var secret = payload.GetProperty("secret").GetString()!;
+      if (path == "/api/v1/applications/register-invitation")
+      {
+        Assert.Null(registeredSecret);
+        registeredSecret = secret;
+        Assert.Equal(Token, payload.GetProperty("token").GetString());
+      }
+      else
+      {
+        Assert.Equal("/api/v1/applications/login", path);
+        Assert.Equal(registeredSecret, secret);
+        Assert.False(payload.TryGetProperty("token", out _));
+      }
+      var expiry = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 3600);
+      var jwt = string.Join('.', WebEncoders.Base64UrlEncode("{\"alg\":\"HS256\"}"u8.ToArray()),
+          WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(new { sub = application, exp = expiry.ToUnixTimeSeconds() })),
+          WebEncoders.Base64UrlEncode(new byte[32]));
+      return new HttpResponseMessage(HttpStatusCode.OK)
+      {
+        Content = JsonContent.Create(new { applicationId = application, name, accessToken = jwt, expiresUtc = expiry })
+      };
+    });
+    await using var rig = await CreateRigAsync(transport);
+    var options = rig.Services.GetRequiredService<IOptions<ViaDocsOptions>>().Value;
+    options.InvitationKey = key;
+    var worker = rig.Worker();
+    await worker.RunIterationAsync(default);
+    var ready = await rig.ObserveAsync();
+    Assert.True(ready.Ready);
+    Assert.True(ProvisioningProtection.HasCredentialFormat(ready.Secret));
+    Assert.True(ProvisioningProtection.HasInvitationFormat(ready.Invitation));
+    Assert.Null(ready.ApplicationId);
+    Assert.Equal("/api/v1/applications/invitations", Assert.Single(calls));
+    await worker.RunIterationAsync(default);
+    var complete = await rig.ObserveAsync();
+    Assert.True(complete.Bound);
+    Assert.Equal(application, complete.ApplicationId);
+    Assert.Equal(ready.AccountId, complete.AccountId);
+    Assert.Null(complete.Invitation);
+    await worker.RunIterationAsync(default);
+    Assert.Equal(new[] { "/api/v1/applications/invitations", "/api/v1/applications/register-invitation",
+        "/api/v1/applications/login" }, calls);
+  }
+
+  [Theory]
+  [InlineData("disabled")]
+  [InlineData("missing-key")]
+  [InlineData("unauthorized")]
+  [InlineData("expired")]
+  [InlineData("invalid-token")]
+  public async Task AutomaticInvitationNeverPreparesOnDisabledOrInvalidIssuance(string scenario)
+  {
+    var calls = 0;
+    using var transport = new AuthHandler((request, _) =>
+    {
+      calls++;
+      Assert.Equal("/api/v1/applications/invitations", request.RequestUri!.AbsolutePath);
+      return Task.FromResult(scenario == "unauthorized"
+          ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
+          : new HttpResponseMessage(HttpStatusCode.OK)
+          {
+            Content = JsonContent.Create(new { token = scenario == "invalid-token" ? "invalid" : Token,
+                expiresUtc = DateTimeOffset.UtcNow.AddHours(scenario == "expired" ? -1 : 24) })
+          });
+    });
+    await using var rig = await CreateRigAsync(transport);
+    var options = rig.Services.GetRequiredService<IOptions<ViaDocsOptions>>().Value;
+    options.InvitationKey = scenario == "missing-key" ? null : new string('B', 64);
+    options.InvitationsEnabled = scenario != "disabled";
+    var worker = rig.Worker();
+    await worker.RunIterationAsync(default);
+    await worker.RunIterationAsync(default);
+    var pending = await rig.ObserveAsync();
+    Assert.True(pending.Pending);
+    Assert.Null(pending.OperationId);
+    Assert.Null(pending.AccountId);
+    Assert.Equal(scenario is "disabled" or "missing-key" ? 0 : 1, calls);
   }
 
   [Theory]

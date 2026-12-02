@@ -104,7 +104,8 @@ internal sealed class ViaDocsAuthentication(IServiceProvider scope, IOptions<Via
         Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(15, 51)), clock, deadline);
 
     internal async Task<ViaDocsResult<HttpResponseMessage>> SendWriteAsync(ViaDocsBoundIdentity identity,
-        HttpRequestMessage request, CancellationToken cancellation, CancellationToken deadline)
+        HttpRequestMessage request, CancellationToken cancellation, CancellationToken deadline,
+        Func<CancellationToken, Task<bool>>? authorizeDispatch = null)
     {
         var dispatched = false;
         try
@@ -127,6 +128,9 @@ internal sealed class ViaDocsAuthentication(IServiceProvider scope, IOptions<Via
             request.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
             request.Headers.ConnectionClose = true;
             using var client = httpClients.CreateClient(ViaDocsRegistration.WriteClientName);
+            deadline.ThrowIfCancellationRequested();
+            if (authorizeDispatch is not null && !await authorizeDispatch(deadline))
+                return new ViaDocsResult<HttpResponseMessage>.Failure(new(ViaDocsFailureKind.LocalRejection));
             deadline.ThrowIfCancellationRequested();
             dispatched = true;
             var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline);

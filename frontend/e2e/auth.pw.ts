@@ -23,6 +23,7 @@ test('Registrierung per kopiertem Link entfernt das Fragment und verweigert Wied
   page,
   context,
 }) => {
+  test.setTimeout(60_000);
   const password = process.env.MINIDOCS_E2E_ADMIN_PASSWORD!;
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   await page.goto(origin);
@@ -55,7 +56,7 @@ test('Registrierung per kopiertem Link entfernt das Fragment und verweigert Wied
   await register('browser-link-member');
   await expect(page.getByRole('status')).toContainText('Registrierung abgeschlossen');
   await login(page, 'browser-link-member', password);
-  await expect(page.getByText(/Workspace wird eingerichtet/)).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Themen' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Abmelden' }).click();
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
 
@@ -74,7 +75,10 @@ async function login(page: Page, user: string, password: string) {
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
 }
 
-test('HTTPS-Sitzung, Einladung, Mandantenrolle und Provisionierung', async ({ page }) => {
+test('HTTPS-Sitzung, Einladung, Mandantenrolle und automatische Provisionierung', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
   const password = process.env.MINIDOCS_E2E_ADMIN_PASSWORD!;
   await page.goto(origin);
   await login(page, 'browser-admin', 'absichtlich-falsch');
@@ -95,30 +99,12 @@ test('HTTPS-Sitzung, Einladung, Mandantenrolle und Provisionierung', async ({ pa
   await page.getByRole('button', { name: 'Registrieren', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Registrierung abgeschlossen');
   await login(page, 'browser-member', password);
-  await expect(page.getByText(/Workspace wird eingerichtet/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Administration' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Themen' })).toBeVisible({ timeout: 30_000 });
   expect((await page.request.get(origin + '/api/v1/admin/users')).status()).toBe(403);
   const session = await (await page.request.get(origin + '/api/v1/session')).json();
   expect(session.workspaceId).toMatch(/^[\da-f-]{36}$/);
-  await page.getByRole('button', { name: 'Abmelden' }).click();
-  await login(page, 'browser-admin', password);
-  await page.getByLabel('Workspace-ID').fill(session.workspaceId);
-  await page.getByLabel('Technische Einladung', { exact: true }).fill('c'.repeat(64));
-  await page.getByRole('checkbox', { name: /Ich bestätige die Übergabe/ }).check();
-  await page.getByRole('button', { name: 'Einladung hinterlegen' }).click();
-  await expect(page.getByText(/Verarbeitung wurde angenommen/)).toBeVisible();
-  await expect
-    .poll(
-      async () => {
-        const response = await page.request.get(
-          origin + '/api/v1/admin/provisioning?workspaceId=' + session.workspaceId,
-        );
-        expect(response.ok()).toBe(true);
-        return (await response.json()).items[0].state;
-      },
-      { timeout: 20_000 },
-    )
-    .toBe('active');
+  expect(session.workspaceStatus).toBe('active');
   await page.getByRole('button', { name: 'Abmelden' }).click();
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
   expect((await page.request.get(origin + '/api/v1/session')).status()).toBe(401);

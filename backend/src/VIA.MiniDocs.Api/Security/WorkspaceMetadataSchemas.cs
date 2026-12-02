@@ -8,7 +8,36 @@ internal static class WorkspaceMetadataSchemas
   internal static void Configure(OpenApiSchema schema, Type dto)
   {
     if (schema.Properties is not { } properties) return;
-    if (dto == typeof(TopicPatch))
+    if (dto == typeof(PendingImport))
+    {
+      schema.Required = new HashSet<string> { "fileName", "meta", "pages" };
+      properties["fileName"] = Text(1, 255);
+      if (properties["pages"] is OpenApiSchema pages)
+      {
+        pages.MinItems = 1;
+        pages.MaxItems = 10000;
+      }
+    }
+    else if (dto == typeof(PendingImportPage))
+    {
+      schema.Required = new HashSet<string> { "page", "text" };
+      properties["page"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int32", Minimum = "1" };
+    }
+    else if (dto == typeof(PendingAssignInput))
+    {
+      schema.Required = new HashSet<string> { "documentId", "conflictAction" };
+      properties["conflictAction"] = new OpenApiSchema { Type = JsonSchemaType.String, Enum = ["replace", "cancel"] };
+    }
+    else if (dto == typeof(PendingTranscriptDto))
+      properties["status"] = new OpenApiSchema { Type = JsonSchemaType.String, Enum = ["pending", "matched", "discarded"] };
+    else if (dto == typeof(PageCountUpdate))
+    {
+      properties["pageCount"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int32",
+        Minimum = "1", Maximum = "100000" };
+      properties["source"] = new OpenApiSchema { Type = JsonSchemaType.String, Enum = ["pdf_import", "viewer"] };
+      schema.Required = new HashSet<string> { "pageCount", "source" };
+    }
+    else if (dto == typeof(TopicPatch))
     {
       properties["name"] = Text(1, 255);
       properties["parentId"] = new OpenApiSchema { Type = JsonSchemaType.String | JsonSchemaType.Null, Format = "uuid" };
@@ -34,6 +63,14 @@ internal static class WorkspaceMetadataSchemas
       properties["name"] = Text(1, 255);
       // Creation at the root also accepts omission, as used by existing clients.
       schema.Required = new HashSet<string> { "name" };
+    }
+    else if (dto == typeof(SearchResultDto))
+    {
+      properties["score"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int64", Minimum = "0" };
+    }
+    else if (dto == typeof(SearchHitDto))
+    {
+      properties["page"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int32", Minimum = "1" };
     }
     else if (dto == typeof(DocumentDto))
     {

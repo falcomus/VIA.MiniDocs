@@ -3,6 +3,26 @@ import { ApiClient, ApiError, errorMessage } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('sendet Multipart mit CSRF und Browser-Boundary ohne erneuten Schreibversuch', async () => {
+  const fetcher = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
+    if (String(path).endsWith('/antiforgery'))
+      return { ok: true, status: 200, json: async () => ({ requestToken: 'csrf' }) } as Response;
+    expect(init?.body).toBeInstanceOf(FormData);
+    expect(init?.headers).toMatchObject({ 'X-CSRF-TOKEN': 'csrf', 'X-Request-ID': 'request' });
+    expect((init?.headers as Record<string, string>)['Content-Type']).toBeUndefined();
+    return { ok: true, status: 202, json: async () => ({ state: 'in_flight' }) } as Response;
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const form = new FormData();
+  form.append('metadata', '{}');
+  form.append('file', new Blob(['%PDF-'], { type: 'application/pdf' }), 'file.pdf');
+  const result = await new ApiClient().request('/api/v1/documents/uploads', 'POST', form, {
+    'X-Request-ID': 'request',
+  });
+  expect(result.response.status).toBe(202);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
 it.each([401, 403, 409, 410, 412, 423, 428, 429, 503])(
   'meldet HTTP %i ohne automatische Schreibwiederholung',
   async (status) => {

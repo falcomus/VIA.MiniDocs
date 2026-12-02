@@ -44,7 +44,10 @@ public sealed class ViaDocsFileValidator(ViaDocsBoundIdentity identity, ViaDocsF
 }
 
 public readonly record struct ViaDocsContentRange(long First, long Last, long Total);
-public sealed record ViaDocsContentHeaders(ViaDocsFileMedia Media, long? Length, ViaDocsFileValidator Validator);
+public sealed record ViaDocsContentHeaders(ViaDocsFileMedia Media, long? Length, ViaDocsFileValidator Validator)
+{
+    public DateTimeOffset? LastModified { get; init; }
+}
 
 /// <summary>The operation result owns the asynchronous stream. Dispose even when no body is read.</summary>
 public interface IViaDocsBody : IAsyncDisposable
@@ -86,7 +89,15 @@ public abstract record ViaDocsPreview : IAsyncDisposable
 
 public sealed record ViaDocsPdfUpload(Stream Content, string FileName, long? Length = null)
 {
+    public IViaDocsUploadDispatch? Dispatch { get; init; }
     public override string ToString() => "[VIA.Docs PDF upload]";
+}
+
+/// <summary>One-shot local authorization for the file POST, after authentication and preparation.
+/// A false result or exception forbids dispatch. A true result is not proof of actual remote receipt.</summary>
+public interface IViaDocsUploadDispatch
+{
+    Task<bool> AuthorizeAsync(CancellationToken cancellationToken);
 }
 
 public sealed record ViaDocsUploadCandidate(ViaDocsFileId Id, long? ReportedSize);
@@ -108,5 +119,7 @@ public interface IViaDocsFiles
     Task<ViaDocsResult<ViaDocsPreview>> GetPreviewAsync(ViaDocsBoundIdentity identity, ViaDocsFileId id, int size = 256,
         ViaDocsFileValidator? validator = null, CancellationToken cancellationToken = default);
     Task<ViaDocsUpload> UploadAsync(ViaDocsBoundIdentity identity, ViaDocsPdfUpload upload, CancellationToken cancellationToken);
-    Task<ViaDocsResult<ViaDocsDeletion>> DeleteAsync(ViaDocsBoundIdentity identity, ViaDocsFileId id, CancellationToken cancellationToken);
+    /// <summary>Optional local fence check after authentication and immediately before the single DELETE dispatch.</summary>
+    Task<ViaDocsResult<ViaDocsDeletion>> DeleteAsync(ViaDocsBoundIdentity identity, ViaDocsFileId id,
+        CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? authorizeDispatch = null);
 }

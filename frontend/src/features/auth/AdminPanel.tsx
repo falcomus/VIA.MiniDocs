@@ -14,7 +14,7 @@ import { Icon } from '../../components/Icon';
 import styles from './AuthApp.module.css';
 
 const stateLabel: Record<Provisioning['state'], string> = {
-  pending_invitation: 'Einladung ausstehend',
+  pending_invitation: 'Einrichtung ausstehend',
   ready: 'Bereit zur Verarbeitung',
   registering: 'Registrierung läuft',
   recovery_required: 'Überprüfung erforderlich',
@@ -84,10 +84,10 @@ function InvitationToken({ token, onClose }: { token: string; onClose: () => voi
       <p className={styles.hint}>Wird nur jetzt angezeigt. Kopiere es und bewahre es sicher auf.</p>
       <output className={styles.token}>{token}</output>
       <div className={styles.actions}>
-        <button type="button" className={styles.primary} onClick={() => void copy()}>
+        <button type="button" onClick={() => void copy()}>
           Token kopieren
         </button>
-        <button type="button" onClick={() => void copyLink()}>
+        <button type="button" className={styles.primary} onClick={() => void copyLink()}>
           Einladungslink kopieren
         </button>
         <button type="button" onClick={onClose}>
@@ -115,18 +115,35 @@ export function AdminPanel({
   const [provisioningView, setProvisioning] = useState<ProvisioningView | null>(null);
   const provisioning = provisioningView?.page;
   const [token, setToken] = useState('');
+  const [showHistory, setShowHistory] = useState(false);
+  const [observedAt, setObservedAt] = useState(() => Date.now());
+  const [showTechnical, setShowTechnical] = useState(false);
+  const visibleInvitations =
+    invitations?.items.filter(
+      (item) =>
+        showHistory ||
+        (!item.revokedAt && !item.redeemedAt && new Date(item.expiresAt).getTime() > observedAt),
+    ) ?? [];
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [workspace, setWorkspace] = useState('');
   const [technicalToken, setTechnicalToken] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const eligibleWorkspaces =
+    provisioning?.items.filter(
+      (item) => item.state === 'pending_invitation' || item.state === 'ready',
+    ) ?? [];
+  const selectedWorkspace = eligibleWorkspaces.some((item) => item.workspaceId === workspace);
+  const validTechnicalToken = /^[0-9a-fA-F]{64}$/.test(technicalToken.trim());
   const mounted = useRef(true);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const scope = useRef(new AbortController());
   const sequence = useRef(0);
   const listRevisions = useRef({ users: 0, invitations: 0, provisioning: 0 });
   const statusRevisions = useRef(new Map<string, number>());
+  const provisioningCursor = useRef<string | undefined>(undefined);
+  const provisioningRead = useRef<number | null>(null);
 
   const request = useCallback(
     <T,>(path: string, method = 'GET', body?: unknown, headers?: Record<string, string>) =>
@@ -157,6 +174,10 @@ export function AdminPanel({
       const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
       const revision = ++sequence.current;
       listRevisions.current[kind] = revision;
+      if (kind === 'provisioning') {
+        provisioningCursor.current = cursor;
+        provisioningRead.current = revision;
+      }
       const isCurrent = () => mounted.current && listRevisions.current[kind] === revision;
       try {
         if (kind === 'users') {
@@ -168,7 +189,10 @@ export function AdminPanel({
           const result = await request<components['schemas']['PageOfInvite']>(
             `/api/v1/admin/invitations${query}`,
           );
-          if (isCurrent()) setInvitations(result.data);
+          if (isCurrent()) {
+            setObservedAt(Date.now());
+            setInvitations(result.data);
+          }
         } else {
           const result = await request<ProvisioningPage>(`/api/v1/admin/provisioning${query}`);
           if (isCurrent())
@@ -176,6 +200,9 @@ export function AdminPanel({
         }
       } catch (failure) {
         if (isCurrent() || isAuthorityFailure(failure)) report(failure);
+      } finally {
+        if (kind === 'provisioning' && provisioningRead.current === revision)
+          provisioningRead.current = null;
       }
     },
     [request, report],
@@ -200,6 +227,25 @@ export function AdminPanel({
       for (const timer of pendingTimers.values()) clearTimeout(timer);
       pendingTimers.clear();
       pendingStatuses.clear();
+    };
+  }, [load]);
+
+  // The worker is independent of the browser. Refresh only the currently viewed page.
+  useEffect(() => {
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      if (disposed || !mounted.current) return;
+      if (document.visibilityState === 'visible' && provisioningRead.current === null) {
+        setObservedAt(Date.now());
+        await load('provisioning', provisioningCursor.current);
+      }
+      if (!disposed && mounted.current) timer = setTimeout(() => void check(), 10000);
+    }
+    timer = setTimeout(() => void check(), 10000);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
     };
   }, [load]);
 
@@ -304,7 +350,7 @@ export function AdminPanel({
     const target = `/api/v1/admin/workspaces/${encodeURIComponent(id)}/${recovery ? 'recovery' : 'technical-invitation'}`;
     const body: Recovery | TechnicalInvitation = recovery
       ? { action: recovery }
-      : { token: technicalToken };
+      : { token: technicalToken.trim() };
     setTechnicalToken('');
     setConfirmed(false);
     const revision = supersedeStatus(id);
@@ -333,7 +379,7 @@ export function AdminPanel({
           <Icon name="list" /> Benutzer
         </a>
         <a href="#admin-provisioning">
-          <Icon name="gear" /> Bereitstellung
+          <Icon name="gear" /> Speichereinrichtung
         </a>
       </nav>
       <div className={styles.adminContent}>
@@ -366,9 +412,21 @@ export function AdminPanel({
               <Icon name="plus" /> Einladung erstellen
             </button>
           </div>
+          <p className={styles.hint}>
+            Einladungslink an den Kunden senden. Nach seiner Registrierung wird der Speicher
+            automatisch eingerichtet.
+          </p>
           {token && <InvitationToken key={token} token={token} onClose={() => setToken('')} />}
+          <label className={styles.historyToggle}>
+            <input
+              type="checkbox"
+              checked={showHistory}
+              onChange={(event) => setShowHistory(event.target.checked)}
+            />
+            Auch erledigte und abgelaufene Einladungen anzeigen
+          </label>
           <ul className={styles.records}>
-            {invitations?.items.map((item) => (
+            {visibleInvitations.map((item) => (
               <li key={item.id}>
                 <div className={styles.recordText}>
                   <span>{item.id}</span>
@@ -377,26 +435,32 @@ export function AdminPanel({
                       ? 'Widerrufen'
                       : item.redeemedAt
                         ? 'Eingelöst'
-                        : `Gültig bis ${new Date(item.expiresAt).toLocaleString('de-DE')}`}
+                        : new Date(item.expiresAt).getTime() <= observedAt
+                          ? 'Abgelaufen'
+                          : `Gültig bis ${new Date(item.expiresAt).toLocaleString('de-DE')}`}
                   </small>
                 </div>
-                {!item.revokedAt && !item.redeemedAt && (
-                  <button
-                    disabled={busy}
-                    onClick={() =>
-                      void action(async () => {
-                        await request(`/api/v1/admin/invitations/${item.id}`, 'DELETE');
-                        await load('invitations');
-                      })
-                    }
-                  >
-                    Widerrufen
-                  </button>
-                )}
+                {!item.revokedAt &&
+                  !item.redeemedAt &&
+                  !(new Date(item.expiresAt).getTime() <= observedAt) && (
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        void action(async () => {
+                          await request(`/api/v1/admin/invitations/${item.id}`, 'DELETE');
+                          await load('invitations');
+                        })
+                      }
+                    >
+                      Widerrufen
+                    </button>
+                  )}
               </li>
             ))}
           </ul>
-          {invitations && invitations.items.length === 0 && <p>Keine Einladungen vorhanden.</p>}
+          {invitations && visibleInvitations.length === 0 && (
+            <p>Keine Einladungen in dieser Ansicht.</p>
+          )}
           {invitations?.nextCursor && (
             <button onClick={() => void load('invitations', invitations.nextCursor!)}>
               Weitere Einladungen
@@ -446,68 +510,110 @@ export function AdminPanel({
           className={styles.card}
           aria-labelledby="admin-provisioning-heading"
         >
-          <h3 id="admin-provisioning-heading">Technische Bereitstellung</h3>
+          <h3 id="admin-provisioning-heading">Speichereinrichtung</h3>
           <p className={styles.hint}>
-            Technische Einladung aus VIA.Docs für einen vorhandenen Workspace hinterlegen.
+            Neue Kunden werden automatisch eingerichtet. Der Status wird regelmäßig aktualisiert.
           </p>
-          <form
-            className={styles.form}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void action(() => provision(workspace));
+          <button
+            type="button"
+            aria-expanded={showTechnical}
+            aria-controls="technical-fallback"
+            onClick={() => {
+              setShowTechnical(!showTechnical);
+              setWorkspace('');
+              setTechnicalToken('');
+              setConfirmed(false);
             }}
           >
-            <label>
-              Workspace-ID
-              <input
-                value={workspace}
-                onChange={(event) => {
-                  setWorkspace(event.target.value);
-                  setTechnicalToken('');
-                  setConfirmed(false);
-                }}
-                required
-              />
-            </label>
-            <label>
-              Technische Einladung
-              <input
-                type="password"
-                autoComplete="off"
-                value={technicalToken}
-                onChange={(event) => setTechnicalToken(event.target.value)}
-                required
-              />
-            </label>
-            <label className={styles.checkbox}>
-              <input
-                type="checkbox"
-                checked={confirmed}
-                onChange={(event) => setConfirmed(event.target.checked)}
-                required
-              />
-              Ich bestätige die Übergabe oder den Austausch der technischen Einladung.
-            </label>
-            <div className={styles.actions}>
-              <button className={styles.primary} disabled={busy || !confirmed}>
-                Einladung hinterlegen
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTechnicalToken('');
-                  setConfirmed(false);
-                }}
-              >
-                Eingabe verwerfen
-              </button>
-            </div>
-          </form>
+            {showTechnical ? 'Technische Optionen schließen' : 'Technische Optionen (Notfall)'}
+          </button>
+          {showTechnical && (
+            <form
+              id="technical-fallback"
+              className={styles.form}
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!selectedWorkspace || !confirmed || !validTechnicalToken) return;
+                void action(() => provision(workspace));
+              }}
+            >
+              <p className={styles.hint}>
+                Nur für kontrollierte Ausnahmefälle, nicht für die normale Kundeneinrichtung.
+              </p>
+              <label>
+                Benutzer auswählen
+                <select
+                  value={selectedWorkspace ? workspace : ''}
+                  onChange={(event) => {
+                    setWorkspace(event.target.value);
+                    setTechnicalToken('');
+                    setConfirmed(false);
+                  }}
+                  required
+                >
+                  <option value="">Bitte auswählen</option>
+                  {eligibleWorkspaces.map((item) => (
+                    <option key={item.workspaceId} value={item.workspaceId}>
+                      {item.userName ?? item.workspaceId}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Technische Einladung
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={technicalToken}
+                  onChange={(event) => {
+                    setTechnicalToken(event.target.value);
+                    setConfirmed(false);
+                  }}
+                  aria-describedby="technical-invitation-hint"
+                  required
+                />
+              </label>
+              <p id="technical-invitation-hint" className={styles.hint}>
+                Die Einladung benötigt genau 64 Hexadezimalzeichen.
+              </p>
+              {technicalToken && !validTechnicalToken && (
+                <p role="alert" className={styles.error}>
+                  Die technische Einladung ist unvollständig oder ungültig.
+                </p>
+              )}
+              <label className={styles.checkbox}>
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(event) => setConfirmed(event.target.checked)}
+                  required
+                />
+                Ich bestätige die Übergabe oder den Austausch der technischen Einladung.
+              </label>
+              <div className={styles.actions}>
+                <button
+                  className={styles.primary}
+                  disabled={busy || !confirmed || !selectedWorkspace || !validTechnicalToken}
+                >
+                  Einladung hinterlegen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTechnicalToken('');
+                    setConfirmed(false);
+                  }}
+                >
+                  Eingabe verwerfen
+                </button>
+              </div>
+            </form>
+          )}
           <ul className={styles.records}>
             {provisioning?.items.map((item) => (
               <li key={item.workspaceId}>
                 <span className={styles.recordText}>
-                  {item.workspaceId} · {stateLabel[item.state]}
+                  {item.userName ?? item.workspaceId} · {stateLabel[item.state]}
                 </span>
                 {item.state === 'ready' && (
                   <button

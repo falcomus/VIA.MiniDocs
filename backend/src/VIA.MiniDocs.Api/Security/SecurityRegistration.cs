@@ -31,6 +31,15 @@ internal static class SecurityRegistration
     services.AddSingleton<DocumentCursor>();
     services.AddScoped<IWorkspaceDocumentWriteStore, WorkspaceDocumentWriteStore>();
     services.AddScoped<WorkspaceDocumentWrites>();
+    services.AddScoped<IWorkspaceLocalFileWriteStore, WorkspaceLocalFileWriteStore>();
+    services.AddScoped<WorkspaceLocalFileWrites>();
+    services.AddScoped<IWorkspaceFileReadStore, WorkspaceFileReadStore>();
+    services.AddScoped<WorkspaceFileReads>();
+    services.AddScoped<IWorkspaceFilePurgeStore, WorkspaceFilePurgeStore>();
+    services.AddScoped<WorkspaceFilePurge>();
+    services.AddScoped<IWorkspaceFileUploadStore, WorkspaceFileUploadStore>();
+    services.AddScoped<WorkspaceFileUploads>();
+    services.AddScoped<WorkspaceFileMaintenance>();
     // Database exceptions can contain input values supplied by the server.
     // HTTP reports a safe status and trace identifier after catching the failure.
     builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);

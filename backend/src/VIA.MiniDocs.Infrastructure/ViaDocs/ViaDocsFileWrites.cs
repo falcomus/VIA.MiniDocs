@@ -24,7 +24,8 @@ internal sealed partial class ViaDocsFiles
         request.Content = multipart;
         var file = new ViaDocsUploadContent(upload.Content, upload.Length, Settings.UploadIdleSeconds, clock, budget.Token);
         multipart.Add(file, "file", upload.FileName);
-        var result = await authentication.SendWriteAsync(identity, request, cancellationToken, budget.Token);
+        var result = await authentication.SendWriteAsync(identity, request, cancellationToken, budget.Token,
+            upload.Dispatch is { } dispatch ? dispatch.AuthorizeAsync : null);
         if (result is ViaDocsResult<HttpResponseMessage>.Failure failure)
             return new ViaDocsUpload.Failed(failure.Error);
         using var response = ((ViaDocsResult<HttpResponseMessage>.Success)result).Value;
@@ -65,7 +66,7 @@ internal sealed partial class ViaDocsFiles
     }
 
     public async Task<ViaDocsResult<ViaDocsDeletion>> DeleteAsync(ViaDocsBoundIdentity identity, ViaDocsFileId id,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? authorizeDispatch = null)
     {
         if (id.Value == Guid.Empty)
             return Error<ViaDocsDeletion>(ViaDocsFailureKind.LocalRejection);
@@ -74,7 +75,7 @@ internal sealed partial class ViaDocsFiles
 
         using var budget = new ViaDocsDeadline(Settings.ShortRequestSeconds, clock, cancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri(root, Route(id)));
-        var result = await authentication.SendWriteAsync(identity, request, cancellationToken, budget.Token);
+        var result = await authentication.SendWriteAsync(identity, request, cancellationToken, budget.Token, authorizeDispatch);
         if (result is ViaDocsResult<HttpResponseMessage>.Failure failure)
             return new ViaDocsResult<ViaDocsDeletion>.Failure(failure.Error);
         using var response = ((ViaDocsResult<HttpResponseMessage>.Success)result).Value;

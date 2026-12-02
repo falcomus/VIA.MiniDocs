@@ -12,6 +12,8 @@ import type { TranscriptOperation } from '../documents/transcriptOperations';
 import { DocumentPagePane } from './DocumentPagePane';
 import type { DocumentPageSourceResolver } from './DocumentPagePane';
 import styles from './DocumentViewer.module.css';
+import { usePersistentTranscript } from './usePersistentTranscript';
+import type { TranscriptSource } from './usePersistentTranscript';
 export function DocumentViewer({
   session,
   documents,
@@ -25,6 +27,8 @@ export function DocumentViewer({
   getSource,
   owner,
   onReturnOverview,
+  transcriptSource,
+  onTranscriptChanged,
 }: {
   readonly session: ViewerSession;
   readonly documents: readonly DocumentSummary[];
@@ -35,12 +39,17 @@ export function DocumentViewer({
   readonly getSource: DocumentPageSourceResolver;
   readonly owner?: string;
   readonly onReturnOverview?: () => void;
+  readonly transcriptSource?: TranscriptSource;
+  readonly onTranscriptChanged?: () => void;
   readonly onEditTranscript: (id: string, operation: TranscriptOperation) => void;
   readonly onMoveTopic: (id: string, topicId: string) => void;
   readonly onPdfPages?: (id: string, blob: Blob, pages: number) => void;
 }) {
   const [id, setId] = useState(session.id);
-  const current = documents.find((doc) => doc.id === id);
+  const metadata = documents.find((doc) => doc.id === id);
+  const transcript = usePersistentTranscript(transcriptSource, id, metadata, onTranscriptChanged);
+  const current = transcriptSource ? transcript.document : metadata;
+  const blocked = Boolean(transcriptSource && (transcript.dirty || transcript.busy));
   const source = getSource(id) ?? { kind: 'pdf', blob: null };
   const [page, setPage] = useState(() =>
     current ? (initialPage ?? startPage(current, session.hits[id])) : 1,
@@ -87,6 +96,7 @@ export function DocumentViewer({
   const ids = session.ids.filter((item) => documents.some((doc) => doc.id === item));
   const index = ids.indexOf(id);
   const step = (offset: number) => {
+    if (blocked) return;
     const next = documents.find((doc) => doc.id === ids[index + offset]);
     if (next) {
       if (
@@ -134,7 +144,7 @@ export function DocumentViewer({
         onKeyDown={(event) => {
           if (event.key === 'Escape' && onClose) {
             event.stopPropagation();
-            onClose();
+            if (!blocked) onClose();
             return;
           }
           if (event.key === 'Tab' && onClose) {
@@ -172,7 +182,7 @@ export function DocumentViewer({
               type="button"
               aria-label="Vorheriges Dokument"
               title="Vorheriges Dokument"
-              disabled={index <= 0}
+              disabled={blocked || index <= 0}
               onClick={() => step(-1)}
             >
               <span aria-hidden="true">‹</span>
@@ -183,7 +193,7 @@ export function DocumentViewer({
               type="button"
               aria-label="Nächstes Dokument"
               title="Nächstes Dokument"
-              disabled={index < 0 || index >= ids.length - 1}
+              disabled={blocked || index < 0 || index >= ids.length - 1}
               onClick={() => step(1)}
             >
               <span aria-hidden="true">›</span>
@@ -205,6 +215,7 @@ export function DocumentViewer({
               <button
                 className={styles.actionButton}
                 type="button"
+                disabled={blocked}
                 aria-label="In neuem Tab öffnen"
                 onClick={() => {
                   if (!openViewerTab(current.id, validPage, undefined, owner))
@@ -220,16 +231,28 @@ export function DocumentViewer({
                 type="button"
                 aria-label="Schließen"
                 title="Schließen (Esc)"
+                disabled={blocked}
                 onClick={onClose}
               >
                 <span aria-hidden="true">×</span>
               </button>
             ) : onReturnOverview ? (
-              <button className={styles.actionButton} type="button" onClick={onReturnOverview}>
+              <button
+                className={styles.actionButton}
+                type="button"
+                disabled={blocked}
+                onClick={onReturnOverview}
+              >
                 Zur Dokumentübersicht
               </button>
             ) : (
-              <a className={styles.actionButton} href={window.location.pathname}>
+              <a
+                className={styles.actionButton}
+                href={window.location.pathname}
+                onClick={(event) => {
+                  if (blocked) event.preventDefault();
+                }}
+              >
                 Zur Dokumentübersicht
               </a>
             )}
@@ -265,7 +288,7 @@ export function DocumentViewer({
               <span className={styles.fileInfo} title={fileDetails}>
                 {fileDetails}
               </span>
-              {!onClose && (
+              {!onClose && !transcriptSource && (
                 <span className={styles.tabNotice}>
                   {owner
                     ? 'Änderungen werden an die offene Dokumentübersicht übertragen; sie sind nicht dauerhaft gespeichert.'
@@ -477,12 +500,38 @@ export function DocumentViewer({
                     : undefined
                 }
                 followPage={source.kind === 'demo' || syncScroll}
-                onEdit={(operation) => onEditTranscript(current.id, operation)}
+                persistent={transcriptSource ? transcript : undefined}
+                onEdit={
+                  transcriptSource
+                    ? transcript.edit
+                    : (operation) => onEditTranscript(current.id, operation)
+                }
               />
             </div>
           </>
         ) : (
-          <p role="alert">Das angeforderte Dokument ist nicht verfügbar.</p>
+          <div>
+            <p role="alert">Das angeforderte Dokument ist nicht verfügbar.</p>
+            {blocked && (
+              <>
+                <p>
+                  Bitte sichere nicht bestätigte Entwürfe durch Kopieren, bevor du den Serverstand
+                  neu lädst.
+                </p>
+                {Array.from(transcript.drafts ?? [], ([number, text]) => (
+                  <textarea
+                    key={number}
+                    aria-label={`Nicht gespeicherter Entwurf Seite ${number}`}
+                    value={text}
+                    readOnly
+                  />
+                ))}
+                <button type="button" disabled={transcript.busy} onClick={transcript.reload}>
+                  Neu laden
+                </button>
+              </>
+            )}
+          </div>
         )}
       </div>
     </div>

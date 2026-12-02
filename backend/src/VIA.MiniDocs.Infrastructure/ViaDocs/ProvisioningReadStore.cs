@@ -75,6 +75,14 @@ internal sealed class ProvisioningReadStore(MiniDocsDbContext db)
     return rows.OrderBy(row => row.WorkspaceId).Take(batch).ToListAsync(token);
   }
 
+  internal Task<ProvisioningSnapshot?> NextUnpreparedAsync(Guid? after, CancellationToken token)
+  {
+    var rows = Rows().Where(row => row.WorkspaceStatus == "pending" && !row.OwnerDisabled &&
+        row.OperationId == null && row.AccountId == null);
+    if (after is { } id) rows = rows.Where(row => row.WorkspaceId.CompareTo(id) > 0);
+    return rows.OrderBy(row => row.WorkspaceId).FirstOrDefaultAsync(token);
+  }
+
   internal Task<List<ProvisioningSnapshot>> InventoryAsync(Guid? after, int count, CancellationToken token)
   {
     var rows = Rows().Where(row => row.AccountId != null);

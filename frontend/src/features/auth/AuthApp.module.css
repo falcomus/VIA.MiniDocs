@@ -19,6 +19,13 @@
 .row {
   justify-content: space-between;
 }
+.accountName {
+  align-self: center;
+  max-width: 12rem;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-weight: 600;
+}
 .content {
   flex: 1;
   min-height: 0;
@@ -272,6 +279,13 @@
 }
 .adminContent {
   min-width: 0;
+}
+.historyToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
 }
 .records {
   display: grid;

@@ -5,6 +5,20 @@ public sealed record TranscriptPageValue(int PageNo, string Text, bool Edited);
 /// <summary>Calls the versioned transcript commands inside the caller's local transaction.</summary>
 public static class TranscriptPersistence
 {
+  public static Task<bool> TryCreatePendingAsync(MiniDocsDbContext db, Guid workspace, Guid id,
+      string fileName, string? sourceName, string? date, string? topic, string? title, string? tags,
+      int[] numbers, string[] texts, CancellationToken cancellationToken = default) =>
+      D2Commands.InvokeAsync<bool>(db, $"""
+          SELECT minidocs.command_d7_create_pending({workspace}, {id}, {fileName}, {sourceName}::text,
+            {date}::text, {topic}::text, {title}::text, {tags}::text, {numbers}, {texts})
+          """, cancellationToken);
+
+  public static Task<bool> TryDiscardPendingAsync(MiniDocsDbContext db, Guid workspace, Guid id,
+      long version, CancellationToken cancellationToken = default) =>
+      D2Commands.InvokeAsync<bool>(db, $"""
+          SELECT minidocs.command_d7_discard_pending({workspace}, {id}, {version})
+          """, cancellationToken);
+
   public static Task<bool> TryAssignPendingAsync(MiniDocsDbContext db, Guid workspace, Guid document,
       long revision, Guid pending, long pendingVersion, bool replace, CancellationToken cancellationToken = default) =>
       D2Commands.InvokeAsync<bool>(db, $"""

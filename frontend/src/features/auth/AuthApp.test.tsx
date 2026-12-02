@@ -1,6 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AuthApp } from './AuthApp';
+import {
+  clearUploadRecovery,
+  pendingUpload,
+  rememberUpload,
+  uploadScope,
+} from '../documents/uploadRecovery';
 
 const session = {
   userId: 'u',
@@ -17,7 +23,10 @@ function response(status: number, body: unknown = {}) {
     headers: new Headers(),
   } as Response;
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  clearUploadRecovery();
+  vi.unstubAllGlobals();
+});
 
 it('behält bei Sichtbarkeitswechsel die Themenauswahl einer bestätigten Workspace-Sitzung', async () => {
   const active = { ...session, workspaceStatus: 'active' };
@@ -37,6 +46,7 @@ it('behält bei Sichtbarkeitswechsel die Themenauswahl einer bestätigten Worksp
           ? response(401, { code: 'authentication_required' })
           : response(200, current);
       }
+      if (path === '/api/v1/upload-requests/recovery') return response(200, { requestId: null });
       if (path === '/api/v1/topics')
         return response(200, [
           {
@@ -63,6 +73,7 @@ it('behält bei Sichtbarkeitswechsel die Themenauswahl einer bestätigten Worksp
     render(<AuthApp />);
     fireEvent.click(await screen.findByRole('button', { name: /^Gewähltes Thema$/ }));
     expect(screen.getByRole('heading', { name: 'Gewähltes Thema' })).toBeVisible();
+    expect(screen.getByText('Clara', { exact: true })).toBeVisible();
     function returnToTab() {
       visibility.mockReturnValue('hidden');
       fireEvent(document, new Event('visibilitychange'));
@@ -82,16 +93,19 @@ it('behält bei Sichtbarkeitswechsel die Themenauswahl einer bestätigten Worksp
     expect(await screen.findByRole('heading', { name: 'Alle zugeordnet' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /^Zielordner$/ }));
     expect(screen.getByRole('heading', { name: 'Zielordner' })).toBeVisible();
-    current = { ...active, workspaceId: 'workspace-2' };
+    current = { ...active, workspaceId: 'workspace-2', displayName: 'Bea' };
     returnToTab();
     await waitFor(() => expect(reads).toBe(5));
     await screen.findByRole('navigation', { name: 'Themen' });
     expect(screen.getByRole('heading', { name: 'Alle zugeordnet' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: topicName })).not.toBeInTheDocument();
+    expect(screen.getByText('Bea', { exact: true })).toBeVisible();
+    expect(screen.queryByText('Clara', { exact: true })).not.toBeInTheDocument();
     revoked = true;
     returnToTab();
     expect(await screen.findByRole('heading', { name: 'Anmelden' })).toBeVisible();
     expect(screen.queryByRole('navigation', { name: 'Themen' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Bea', { exact: true })).not.toBeInTheDocument();
   } finally {
     visibility.mockRestore();
   }
@@ -543,4 +557,76 @@ it('zeigt einen Backend-Verbindungsfehler ohne Schreibwiederholung und entfernt 
   expect(screen.getByLabelText('Passwort')).toHaveValue('');
   expect(fetcher.mock.calls.filter(([path]) => String(path).endsWith('/login'))).toHaveLength(1);
   expect(screen.queryByText(/Willkommen/)).not.toBeInTheDocument();
+});
+
+it('entfernt die tablokale Upload-Korrelation bei expliziter Abmeldung', async () => {
+  const active = { ...session, workspaceStatus: 'active' };
+  const scope = uploadScope(session.userId, session.workspaceId);
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  rememberUpload(scope, id);
+  const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path.endsWith('/antiforgery')) return response(200, { requestToken: 'csrf' });
+    if (path === '/api/v1/session')
+      return init?.method === 'DELETE' ? response(204) : response(200, active);
+    if (path === '/api/v1/upload-requests/recovery') return response(200, { requestId: id });
+    if (path === `/api/v1/upload-requests/${id}`)
+      return response(200, { requestId: id, state: 'unknown', operation: null, documentId: null });
+    if (path.endsWith('/topics'))
+      return response(200, [
+        {
+          topic: { id: 'inbox', name: 'Nicht zugeordnet', parentId: null, isSystem: true },
+          etag: '"1"',
+        },
+      ]);
+    return response(200, { items: [], nextCursor: null });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  render(<AuthApp />);
+  await waitFor(() => expect(fetcher.mock.calls.some(([path]) => path.endsWith(id))).toBe(true));
+  expect(pendingUpload(scope)).toBe(id);
+  fireEvent.click(await screen.findByRole('button', { name: 'Abmelden' }));
+  await screen.findByRole('heading', { name: 'Anmelden' });
+  expect(screen.queryByText('Clara', { exact: true })).not.toBeInTheDocument();
+  expect(pendingUpload(scope)).toBeNull();
+  expect(fetcher.mock.calls.filter(([path]) => path.endsWith('/uploads'))).toHaveLength(0);
+});
+
+it('wechselt nach automatischer Einrichtung ohne erneute Anmeldung in den Workspace', async () => {
+  let current = session;
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    if (path === '/api/v1/session') return response(200, current);
+    if (path === '/api/v1/topics')
+      return response(200, [
+        {
+          topic: { id: 'inbox', name: 'Nicht zugeordnet', parentId: null, isSystem: true },
+          etag: '"1"',
+        },
+      ]);
+    if (path === '/api/v1/upload-requests/recovery') return response(200, { requestId: null });
+    expect(init?.method).toBe('GET');
+    return response(200, { items: [], nextCursor: null });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const view = render(<AuthApp />);
+  expect(await screen.findByText(/Workspace wird eingerichtet/)).toBeInTheDocument();
+  vi.useFakeTimers();
+  try {
+    // Re-mount to install the polling timer under the test clock.
+    view.unmount();
+    const next = render(<AuthApp />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    current = { ...session, workspaceStatus: 'active' };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.queryByText(/Workspace wird eingerichtet/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Anmelden$/ })).not.toBeInTheDocument();
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method !== 'GET')).toHaveLength(0);
+    next.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });

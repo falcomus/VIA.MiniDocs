@@ -189,7 +189,7 @@ public sealed partial class PostgresFinalHardeningTests(PostgresTestDatabase fix
         FROM pg_proc p
         WHERE p.pronamespace = 'minidocs'::regnamespace AND has_function_privilege('minidocs_runtime', p.oid, 'EXECUTE')
         """).ToListAsync();
-    Assert.Equal(49, calls.Count);
+    Assert.Equal(52, calls.Count);
     // D6 accepts nullable patch fields, but never missing required arguments.
     const string id = "'11111111-1111-1111-1111-111111111111'::uuid";
     var incompleteD6Calls = new[]

@@ -34,6 +34,70 @@ public sealed class ViaDocsFilesTests
     private static readonly ViaDocsBoundIdentity Identity = new(new(Guid.NewGuid(), "test", new(Guid.NewGuid())), Application);
     private static readonly DateTimeOffset Now = new(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ContentPreservesOptionalLastModified(bool hasLastModified)
+    {
+        using var rig = Create((_, _) =>
+        {
+            var response = Content(200, "application/pdf", new ProbeStream(4), 4);
+            if (hasLastModified) response.Content.Headers.LastModified = Now;
+            return Task.FromResult(response);
+        });
+        await using var original = Value(await rig.Files.GetContentAsync(Identity, File, false, null, null, default));
+        var full = Assert.IsType<ViaDocsOriginal.Full>(original);
+        Assert.Equal(hasLastModified ? Now : null, full.Headers.LastModified);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task UploadDispatchAuthorityRunsAfterAuthenticationAndBeforeFilePost(bool authenticated, bool allowed)
+    {
+        var authCalls = 0;
+        var postCalls = 0;
+        var dispatch = new DispatchProbe(() =>
+        {
+            Assert.True(authCalls > 0);
+            Assert.Equal(0, postCalls);
+            return allowed;
+        });
+        using var rig = Create(async (request, ct) =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal(1, dispatch.Calls);
+            Assert.True(allowed);
+            postCalls++;
+            await request.Content!.CopyToAsync(Stream.Null, ct);
+            return UploadReply(4);
+        }, auth: () =>
+        {
+            authCalls++;
+            return authenticated ? JsonString(AuthBody(Application)) : new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        });
+        using var stream = new MemoryStream([1, 2, 3, 4]);
+        var result = await rig.Files.UploadAsync(Identity, new(stream, Name, 4) { Dispatch = dispatch }, default);
+        Assert.Equal(authenticated ? 1 : 0, dispatch.Calls);
+        Assert.Equal(authenticated && allowed ? 1 : 0, postCalls);
+        if (authenticated && allowed)
+            Assert.IsType<ViaDocsUpload.Accepted>(result);
+        else
+            Assert.IsType<ViaDocsUpload.Failed>(result);
+    }
+
+    private sealed class DispatchProbe(Func<bool> authorize) : IViaDocsUploadDispatch
+    {
+        public int Calls { get; private set; }
+        public Task<bool> AuthorizeAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Calls++;
+            return Task.FromResult(authorize());
+        }
+    }
+
     [Fact]
     public async Task PaginationEncodesOpaqueCursorAndRetainsEmptyContinuation()
     {
@@ -517,6 +581,41 @@ public sealed class ViaDocsFilesTests
         else
             Assert.Equal(status, Error(result).Status);
         Assert.Equal(1, writes);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task DeleteDispatchAuthorityRunsAfterAuthenticationAndBeforeFileDelete(bool authenticated, bool allowed)
+    {
+        var authCalls = 0;
+        var checks = 0;
+        var deletes = 0;
+        using var rig = Create((request, _) =>
+        {
+            Assert.Equal(HttpMethod.Delete, request.Method);
+            Assert.Equal(1, checks);
+            deletes++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        }, auth: () =>
+        {
+            authCalls++;
+            return authenticated ? JsonString(AuthBody(Application)) : new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        });
+        var result = await rig.Files.DeleteAsync(Identity, File, default, _ =>
+        {
+            Assert.True(authCalls > 0);
+            Assert.Equal(0, deletes);
+            checks++;
+            return Task.FromResult(allowed);
+        });
+        Assert.Equal(authenticated ? 1 : 0, checks);
+        Assert.Equal(authenticated && allowed ? 1 : 0, deletes);
+        if (authenticated && allowed)
+            Assert.Equal(ViaDocsDeletion.LogicalDeletionConfirmed, Value(result));
+        else
+            Assert.IsType<ViaDocsResult<ViaDocsDeletion>.Failure>(result);
     }
 
     [Fact]

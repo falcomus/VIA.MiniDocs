@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, errorMessage } from '../auth/api';
 import type { ApiClient } from '../auth/api';
 import type { DocumentSummary } from './document.types';
 import type { Topic } from '../topics/topic.types';
 import type { TagDefinition } from './tags';
 import type { components, paths } from '../../../../backend/contracts/fixture.generated';
+import { usePersistentUploads } from './usePersistentUploads';
+import { documentSummaryFromApi } from './documentSummaryFromApi';
+import type { TranscriptImport } from './transcriptImport';
+import type { SearchSource } from '../search/usePersistentSearch';
 
 type TopicItem = components['schemas']['TopicItem'];
 type TagItem = components['schemas']['TagItem'];
@@ -21,26 +25,12 @@ interface Snapshot {
   documents: DocumentItem[];
 }
 
-function summary({ document, etag }: DocumentItem): DocumentSummary {
-  return {
-    id: document.id,
-    etag,
-    title: document.title,
-    fileName: document.fileName ?? undefined,
-    kind: document.kind === 'meeting' ? 'Besprechung' : 'Notiz',
-    date: document.documentDate,
-    topicId: document.topicId,
-    tagIds: document.tagIds,
-    pages: document.pageCount === null ? null : Number(document.pageCount),
-    metadataOnly: true,
-  };
-}
-
 export function usePersistentWorkspace(
   api: ApiClient,
   workspaceId: string,
   recheckSession: () => void,
-  revalidation = 0,
+  revalidation: number,
+  userId: string,
 ) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState('');
@@ -92,8 +82,33 @@ export function usePersistentWorkspace(
     [api, report],
   );
 
+  const refreshAfterRecovery = useCallback(
+    async (signal: AbortSignal) => {
+      if (signal.aborted) return;
+      notification.current?.postMessage('changed');
+      if (inFlight.current) needsReload.current = true;
+      else await load(signal, false);
+    },
+    [load],
+  );
+
+  const { recoveryError, importFiles, reconcileStored } = usePersistentUploads({
+    api,
+    workspaceId,
+    userId,
+    current,
+    topicId: snapshot?.topics.find(({ topic }) => topic.isSystem)?.topic.id,
+    run,
+    report,
+    refreshAfterRecovery,
+  });
+
   useEffect(() => {
     const scope = new AbortController();
+    const sessionSignal = api.sessionSignal;
+    const invalidateScope = () => scope.abort();
+    if (sessionSignal.aborted) invalidateScope();
+    else sessionSignal.addEventListener('abort', invalidateScope, { once: true });
     current.current = scope;
     writable.current = false;
     const channel =
@@ -107,13 +122,15 @@ export function usePersistentWorkspace(
     }
     if (channel) channel.onmessage = refresh;
     refresh();
+    void Promise.resolve().then(() => reconcileStored(scope.signal));
     return () => {
+      sessionSignal.removeEventListener('abort', invalidateScope);
       scope.abort();
       current.current = null;
       writable.current = false;
       channel?.close();
     };
-  }, [workspaceId, load]);
+  }, [api, workspaceId, load, reconcileStored]);
 
   useEffect(() => {
     if (lastRevalidation.current === revalidation) return;
@@ -122,11 +139,12 @@ export function usePersistentWorkspace(
     if (!signal) return;
     if (inFlight.current) needsReload.current = true;
     else void load(signal);
-  }, [load, revalidation]);
+    void Promise.resolve().then(() => reconcileStored(signal));
+  }, [load, revalidation, reconcileStored]);
 
   async function run<T>(mutate: (signal: AbortSignal) => Promise<T>): Promise<T | null> {
     const signal = current.current?.signal;
-    if (!signal || inFlight.current) return null;
+    if (!signal || signal.aborted || inFlight.current) return null;
     if (!writable.current) {
       setError('Die Daten sind nicht aktuell. Bitte zuerst neu laden.');
       return null;
@@ -157,6 +175,22 @@ export function usePersistentWorkspace(
       if (!signal.aborted) setBusy(false);
     }
   }
+
+  // Refreshes invalidate the search cursor as well as the metadata snapshot.
+  const searchSource = useMemo<SearchSource>(
+    () => ({
+      api,
+      session: api.sessionSignal,
+      revision: snapshot,
+      onSessionChanged: recheckSession,
+    }),
+    [api, snapshot, recheckSession],
+  );
+
+  const documents = useMemo(
+    () => snapshot?.documents.map(documentSummaryFromApi) ?? [],
+    [snapshot],
+  );
 
   function etag(items: readonly DocumentItem[], id: string) {
     return items.find((row) => row.document.id === id)?.etag;
@@ -192,7 +226,12 @@ export function usePersistentWorkspace(
 
   return {
     ready: snapshot !== null,
-    error,
+    searchSource,
+    transcriptChanged: () => {
+      const signal = current.current?.signal;
+      if (signal && !signal.aborted) void refreshAfterRecovery(signal);
+    },
+    error: error || recoveryError,
     busy,
     topics:
       snapshot?.topics.map(({ topic, etag }): Topic => ({
@@ -203,12 +242,80 @@ export function usePersistentWorkspace(
         ...(topic.isSystem ? { systemKey: 'UNASSIGNED' } : {}),
       })) ?? [],
     tags: snapshot?.tags.map(({ tag, etag }) => ({ ...tag, etag })) ?? [],
-    documents: snapshot?.documents.map(summary) ?? [],
+    documents,
+    importFiles,
+    // One workspace refresh per source file, not per imported PDF block.
+    createPendingTranscripts: (inputs: readonly TranscriptImport[]) =>
+      run(async (signal) => {
+        let count = 0;
+        for (const input of inputs) {
+          signal.throwIfAborted();
+          try {
+            await api.request<components['schemas']['PendingTranscriptDto']>(
+              '/api/v1/pending-transcripts',
+              'POST',
+              input,
+              undefined,
+              signal,
+            );
+            count++;
+          } catch (failure) {
+            if (signal.aborted) throw failure;
+            report(failure, signal);
+            return { count, unconfirmed: input.fileName };
+          }
+        }
+        return { count, unconfirmed: null };
+      }),
+    assignPendingTranscript: (
+      id: string,
+      pendingEtag: string,
+      documentId: string,
+      transcriptEtag: string,
+      replace: boolean,
+    ) =>
+      run(
+        async (signal) =>
+          (
+            await api.request<components['schemas']['PendingAssignmentResult']>(
+              `/api/v1/pending-transcripts/${encodeURIComponent(id)}/assign`,
+              'POST',
+              { documentId, conflictAction: replace ? 'replace' : 'cancel' },
+              { 'If-Match': pendingEtag, 'X-Transcript-If-Match': transcriptEtag },
+              signal,
+            )
+          ).data,
+      ),
+    discardPendingTranscript: (id: string, etag: string) =>
+      run(async (signal) => {
+        await api.request(
+          `/api/v1/pending-transcripts/${encodeURIComponent(id)}`,
+          'DELETE',
+          undefined,
+          { 'If-Match': etag },
+          signal,
+        );
+        return true;
+      }),
+    updatePages: (id: string, pages: number) => {
+      const row = snapshot?.documents.find(({ document }) => document.id === id);
+      if (!row || row.document.pageCount === pages || !Number.isInteger(pages) || pages < 1) return;
+      void run(async (signal) => {
+        await api.request(
+          `/api/v1/documents/${id}/page-count`,
+          'PUT',
+          { pageCount: pages, source: 'viewer' },
+          { 'If-Match': row.etag },
+          signal,
+        );
+      });
+    },
     undo: undo ? new Map(undo.map(({ id, targetTopicId }) => [id, targetTopicId])) : null,
     reload: async () => {
       const signal = current.current?.signal;
       if (!signal || inFlight.current) return;
       await load(signal);
+      await reconcileStored(signal);
     },
     saveTopic: (
       id: string | null,
@@ -287,9 +394,17 @@ export function usePersistentWorkspace(
         );
         return true;
       }),
-    setTag: (ids: readonly string[], tagId: string, on: boolean) =>
+    setTag: (
+      ids: readonly string[],
+      tagId: string,
+      on: boolean,
+      versions?: ReadonlyMap<string, string>,
+    ) =>
       run(async (signal) => {
-        const items = ids.map((id) => ({ id, etag: etag(snapshot?.documents ?? [], id) }));
+        const items = ids.map((id) => ({
+          id,
+          etag: versions ? versions.get(id) : etag(snapshot?.documents ?? [], id),
+        }));
         if (items.some((item) => !item.etag)) throw new ApiError(428, 'version_required');
         await assignTag(items, tagId, on, signal);
         return true;

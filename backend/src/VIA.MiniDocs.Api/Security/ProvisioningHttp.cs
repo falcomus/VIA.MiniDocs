@@ -32,7 +32,7 @@ internal enum ProvisioningState
   [JsonStringEnumMemberName("cancelled")] Cancelled
 }
 
-internal sealed record Provisioning(Guid WorkspaceId, ProvisioningState State, DateTime UpdatedAt);
+internal sealed record Provisioning(Guid WorkspaceId, ProvisioningState State, DateTime UpdatedAt, string? UserName);
 
 internal static class ProvisioningHttp
 {
@@ -135,7 +135,7 @@ internal static class ProvisioningHttp
     "active" => ProvisioningState.Active,
     "cancelled" => ProvisioningState.Cancelled,
     _ => throw new InvalidOperationException("Unknown technical provisioning status.")
-  }, row.UpdatedAt);
+  }, row.UpdatedAt, row.UserName);
 }
 
 // Recovery has its own bounded budget; invitation traffic cannot consume it.

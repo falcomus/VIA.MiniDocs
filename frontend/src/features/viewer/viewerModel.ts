@@ -12,7 +12,7 @@ export function startPage(doc: DocumentSummary, hit: Hit | null | undefined): nu
     hit.page >= 1 &&
     doc.pages !== null &&
     hit.page <= doc.pages &&
-    doc.transcript?.pages.some((item) => item.page === hit.page)
+    (doc.metadataOnly || doc.transcript?.pages.some((item) => item.page === hit.page))
     ? hit.page
     : 1;
 }

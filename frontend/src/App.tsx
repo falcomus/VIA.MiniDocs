@@ -24,6 +24,8 @@ import type { SearchState } from './features/search/useSearchState';
 import { useOpeningMode } from './features/viewer/openingMode';
 import { DocumentViewer } from './features/viewer/DocumentViewer';
 import { openViewerTab, startPage } from './features/viewer/viewerModel';
+import { PendingTranscriptDialog } from './features/documents/PendingTranscriptDialog';
+import { isTranscriptFile } from './features/documents/transcriptImport';
 import { importPdfs } from './features/documents/pdfImport';
 import {
   channelName,
@@ -62,10 +64,22 @@ export function App({
       ? (topics.find((topic) => topic.systemKey)?.id ?? '')
       : topicSelection;
   const opening = useOpeningMode();
-  const [viewer, setViewer] = useState<ViewerSession | null>(null);
+  const [viewer, setViewer] = useState<ViewerSession | null>(() => {
+    if (!persistent) return null;
+    const query = new URLSearchParams(window.location.search);
+    const id = query.get('document');
+    return query.get('viewer') === 'tab' &&
+      id &&
+      persistent.documents.some((doc) => doc.id === id && doc.demoUrl)
+      ? { id, ids: [id], hits: {} }
+      : null;
+  });
   const [demoTags, setTags] = useState(() => (isPersistent ? [] : initialTags));
   const tags = persistent?.tags ?? demoTags;
   const search = useSearchState(isPersistent ? tags.map((tag) => tag.id) : undefined);
+  const [pendingImportFiles, setPendingImportFiles] = useState<readonly File[] | null>(null);
+  const [mixedImportBusy, setMixedImportBusy] = useState(false);
+  const [pendingImportFocus, setPendingImportFocus] = useState<HTMLElement | null>(null);
   const [tagDialog, setTagDialog] = useState<TagDialogState | null>(null);
   const workspace = useDocumentWorkspace(
     persistent ? [] : initialDocuments,
@@ -183,9 +197,47 @@ export function App({
       channel.close();
     };
   }, [owner, isPersistent]);
+  const [dialog, setDialog] = useState<
+    (TopicDialogState & { etag?: string; documentVersions?: ReadonlyMap<string, string> }) | null
+  >(null);
+  const [dialogError, setDialogError] = useState('');
   const importRef = useRef<(files: File[]) => void>(() => {});
   useEffect(() => {
     importRef.current = (files) => {
+      if (persistent) {
+        if (pendingImportFiles) return;
+        const transcriptFiles = files.filter(isTranscriptFile);
+        if (transcriptFiles.length && (viewer || dialog || tagDialog)) {
+          workspace.setMessage(
+            'Bitte schließe zuerst den offenen Dialog, um Transkripte zu importieren.',
+          );
+          return;
+        }
+        const pdfFiles = files.filter((file) => !isTranscriptFile(file));
+        const session = persistent.searchSource.session;
+        if (transcriptFiles.length) {
+          setPendingImportFocus(
+            document.activeElement instanceof HTMLElement &&
+              document.activeElement !== document.body
+              ? document.activeElement
+              : null,
+          );
+          setPendingImportFiles(transcriptFiles);
+          if (!pdfFiles.length) return;
+          setMixedImportBusy(true);
+        }
+        void persistent
+          .importFiles(pdfFiles)
+          .then((result) => {
+            if (session.aborted) return;
+            if (result)
+              workspace.setMessage([`${result.count} PDF importiert.`, ...result.errors].join(' '));
+          })
+          .finally(() => {
+            if (transcriptFiles.length && !session.aborted) setMixedImportBusy(false);
+          });
+        return;
+      }
       void importPdfs(files).then(({ documents: imported, errors }) => {
         if (imported.length) {
           workspace.importDocuments(imported);
@@ -197,7 +249,6 @@ export function App({
     };
   });
   useEffect(() => {
-    if (isPersistent) return;
     function isFiles(event: DragEvent) {
       return Array.from(event.dataTransfer?.types ?? []).includes('Files');
     }
@@ -217,10 +268,6 @@ export function App({
       window.removeEventListener('drop', drop, true);
     };
   }, [isPersistent]);
-  const [dialog, setDialog] = useState<
-    (TopicDialogState & { etag?: string; documentVersions?: ReadonlyMap<string, string> }) | null
-  >(null);
-  const [dialogError, setDialogError] = useState('');
   const drag = useTopicDrag(topics, moveTopic, rejectMove);
   const [dropNavigation, setDropNavigation] = useState<{ id: TopicId } | null>(null);
   const documentDrag = useDocumentDrag(
@@ -251,12 +298,12 @@ export function App({
     dialog?.kind === 'delete' ? topicDeleteBlockReason(topics, documents, dialog.id) : null;
 
   function openDocument(id: string, forceTab = false) {
-    if (persistent) {
+    const doc = workspace.visible.find((item) => item.id === id);
+    if (!doc) return;
+    if (persistent && !doc.demoUrl) {
       workspace.setMessage('PDF-Dateien sind in diesem Ausbaustand noch nicht verfügbar.');
       return;
     }
-    const doc = workspace.visible.find((item) => item.id === id);
-    if (!doc) return;
     const hits = Object.fromEntries(
       workspace.visible.map((item) => [item.id, workspace.results.get(item.id)?.hit ?? null]),
     );
@@ -313,7 +360,7 @@ export function App({
 
   // Restore only after React has committed deletion/movement and removed the inert background.
   useLayoutEffect(() => {
-    if (dialog || tagDialog || viewer || !restoreFocus.current) return;
+    if (dialog || tagDialog || viewer || pendingImportFiles || !restoreFocus.current) return;
     restoreFocus.current = false;
     const previous = returnFocus.current;
     if (previous?.isConnected && !previous.closest('[inert]')) {
@@ -327,7 +374,7 @@ export function App({
       target ??
       document.querySelector<HTMLButtonElement>('[aria-label="Neues Thema auf oberster Ebene"]')
     )?.focus();
-  }, [dialog, tagDialog, viewer, documents, workspace.selected.length]);
+  }, [dialog, tagDialog, viewer, pendingImportFiles, documents, workspace.selected.length]);
 
   function rejectMove() {
     const problem = 'Ein Thema kann nicht dorthin verschoben werden.';
@@ -497,23 +544,66 @@ export function App({
     movedCount === 1 ? '1 Dokument verschoben' : `${movedCount} Dokumente verschoben`;
   return (
     <AppShell
-      onImport={persistent ? undefined : (files) => importRef.current(Array.from(files))}
+      onImport={(files) => importRef.current(Array.from(files))}
+      onTranscriptImport={
+        persistent
+          ? () => {
+              setPendingImportFocus(
+                document.activeElement instanceof HTMLElement ? document.activeElement : null,
+              );
+              setPendingImportFiles([]);
+            }
+          : undefined
+      }
+      showPrototype={!persistent}
       accountActions={accountActions}
       tags={tags}
       onManageTags={() => openTags({ kind: 'manage' })}
       modal={
         topicModal ||
         tagModal ||
+        (persistent && pendingImportFiles && (
+          <PendingTranscriptDialog
+            workspace={persistent}
+            initialFiles={pendingImportFiles}
+            initialProcessing={mixedImportBusy}
+            onClose={() => {
+              returnFocus.current = pendingImportFocus;
+              fallbackFocus.current = selectedTopicId;
+              restoreFocus.current = true;
+              setPendingImportFocus(null);
+              setPendingImportFiles(null);
+            }}
+          />
+        )) ||
         (viewer && (
           <DocumentViewer
             owner={owner}
-            onPdfPages={workspace.setPdfPages}
+            initialPage={
+              persistent && new URLSearchParams(window.location.search).get('viewer') === 'tab'
+                ? Math.max(
+                    1,
+                    Number.parseInt(
+                      new URLSearchParams(window.location.search).get('page') ?? '1',
+                      10,
+                    ) || 1,
+                  )
+                : undefined
+            }
+            onPdfPages={
+              persistent
+                ? (id, _blob, pages) => persistent.updatePages(id, pages)
+                : workspace.setPdfPages
+            }
             getSource={(id) => {
               const doc = documents.find((item) => item.id === id);
               return doc
-                ? (doc.source ?? (doc.demoUrl ? { kind: 'pdf', blob: null } : { kind: 'demo' }))
+                ? (doc.source ??
+                    (doc.demoUrl || persistent ? { kind: 'pdf', blob: null } : { kind: 'demo' }))
                 : undefined;
             }}
+            transcriptSource={persistent?.searchSource}
+            onTranscriptChanged={persistent?.transcriptChanged}
             onEditTranscript={workspace.editTranscript}
             onMoveTopic={(id, topicId) => workspace.move([id], topicId)}
             session={viewer}
@@ -573,7 +663,43 @@ export function App({
       />
       {search.active && (
         <div className={styles.searchResults}>
-          <strong>{workspace.visible.length} Treffer</strong>
+          {workspace.remoteSearch ? (
+            <>
+              <strong role="status">
+                {workspace.remoteSearch.loading
+                  ? 'Suche läuft …'
+                  : workspace.remoteSearch.error
+                    ? 'Suche fehlgeschlagen'
+                    : `${workspace.visible.length} Treffer auf Seite ${workspace.remoteSearch.pageNumber}`}
+              </strong>
+              <button
+                type="button"
+                aria-label="Vorherige Trefferseite"
+                disabled={!workspace.remoteSearch.hasPrevious || workspace.remoteSearch.loading}
+                onClick={() => {
+                  navigationRevision.current++;
+                  workspace.clear();
+                  workspace.remoteSearch?.previous();
+                }}
+              >
+                Zurück
+              </button>
+              <button
+                type="button"
+                aria-label="Nächste Trefferseite"
+                disabled={!workspace.remoteSearch.hasNext || workspace.remoteSearch.loading}
+                onClick={() => {
+                  navigationRevision.current++;
+                  workspace.clear();
+                  workspace.remoteSearch?.next();
+                }}
+              >
+                Weiter
+              </button>
+            </>
+          ) : (
+            <strong>{workspace.visible.length} Treffer</strong>
+          )}
           <button onClick={() => changeSearch({ ...emptySearch, mode: search.criteria.mode })}>
             Suche beenden
           </button>
@@ -605,6 +731,20 @@ export function App({
         <span role="status" aria-label="Statusmeldung" className={styles.notice}>
           {workspace.message}
         </span>
+        {workspace.remoteSearch?.error && (
+          <p role="alert">
+            {workspace.remoteSearch.error}{' '}
+            <button
+              onClick={() => {
+                navigationRevision.current++;
+                workspace.clear();
+                workspace.remoteSearch?.retry();
+              }}
+            >
+              Suche erneut ausführen
+            </button>
+          </p>
+        )}
         {persistent?.error && (
           <p role="alert">
             {persistent.error} <button onClick={() => void persistent.reload()}>Neu laden</button>

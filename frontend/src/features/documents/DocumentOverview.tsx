@@ -42,6 +42,7 @@ export function DocumentOverview({
       ] as const;
     }),
   );
+  if (workspace.remoteSearch?.loading || workspace.remoteSearch?.error) return null;
   if (!folders.length && !visible.length)
     return (
       <div className={styles.empty} role="status">
@@ -51,7 +52,7 @@ export function DocumentOverview({
         <p>
           {workspace.searchActive
             ? 'Andere Suchbegriffe versuchen oder Filter anpassen.'
-            : 'Dieses Thema ist leer. Upload folgt später; Dokumente können über den Verschiebedialog zugeordnet werden.'}
+            : 'Lade PDF-Dateien hoch, um dein Archiv zu füllen. Vorhandene Dokumente kannst du über den Verschiebedialog diesem Thema zuordnen.'}
         </p>
       </div>
     );

@@ -101,5 +101,7 @@ it.each(['Listenansicht', 'Kachelansicht'])(
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Leer' } });
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
     expect(screen.getByText('Keine Dokumente in diesem Thema')).toBeInTheDocument();
+    expect(screen.getByText(/Lade PDF-Dateien hoch, um dein Archiv zu füllen/)).toBeVisible();
+    expect(screen.queryByText(/Upload folgt später/)).not.toBeInTheDocument();
   },
 );

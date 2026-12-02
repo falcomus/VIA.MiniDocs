@@ -20,7 +20,9 @@ public sealed class PostgresRoleAndRestoreTests(PostgresTestDatabase fixture) : 
     "20261127090000_SessionSecurity",
     "20261127100000_TechnicalProvisioning",
     "20261128100000_WorkspaceMetadata",
-    "20261128110000_TopicSiblingNames"
+    "20261128110000_TopicSiblingNames",
+    "20261128120000_FileUploads",
+    "20261130114000_PendingTranscriptIntake"
   ];
 
   [Theory]
@@ -31,7 +33,7 @@ public sealed class PostgresRoleAndRestoreTests(PostgresTestDatabase fixture) : 
     await using var database = await fixture.CreateDatabaseAsync();
     await fixture.PrepareRuntimeAsync(database);
     await using var migrator = fixture.CreateMigratorPeer(database);
-    await migrator.GetService<IMigrator>().MigrateAsync(ExpectedMigrations[^2]);
+    await migrator.GetService<IMigrator>().MigrateAsync("20261128100000_WorkspaceMetadata");
     var workspace = Guid.NewGuid();
     await PostgresSeed.InsertActiveWorkspaceAsync(database, Guid.NewGuid(), workspace, "invalid-topic-migration");
     await database.Database.ExecuteSqlInterpolatedAsync($"""
@@ -42,7 +44,7 @@ public sealed class PostgresRoleAndRestoreTests(PostgresTestDatabase fixture) : 
     var failure = await Assert.ThrowsAsync<PostgresException>(() => migrator.Database.MigrateAsync());
     Assert.Contains(diagnostic, failure.MessageText);
     Assert.Equal(before, await MetadataRestoreSnapshotAsync(database, workspace));
-    Assert.Equal(ExpectedMigrations[..^1], (await migrator.Database.GetAppliedMigrationsAsync()).ToArray());
+    Assert.Equal(ExpectedMigrations[..6], (await migrator.Database.GetAppliedMigrationsAsync()).ToArray());
     await PostgresTestDatabase.VerifyPermissionsAsync(database);
   }
 
@@ -187,8 +189,8 @@ public sealed class PostgresRoleAndRestoreTests(PostgresTestDatabase fixture) : 
     await fixture.RestoreCopyAsync(source, preMigrationRestore);
     await preMigrationRestore.Database.ExecuteSqlRawAsync(ReadRoleScript("RestoreDatabaseConnect.sql"));
     await PostgresTestDatabase.VerifyPermissionsAsync(preMigrationRestore);
-    Assert.Equal(ExpectedMigrations[..^2], (await preMigrationRestore.Database.GetAppliedMigrationsAsync()).ToArray());
-    Assert.Equal(ExpectedMigrations[^2..], (await preMigrationRestore.Database.GetPendingMigrationsAsync()).ToArray());
+    Assert.Equal(ExpectedMigrations[..5], (await preMigrationRestore.Database.GetAppliedMigrationsAsync()).ToArray());
+    Assert.Equal(ExpectedMigrations[5..], (await preMigrationRestore.Database.GetPendingMigrationsAsync()).ToArray());
     await using (var runtime = fixture.CreateRuntimePeer(preMigrationRestore))
     {
       Assert.Equal(before, await MetadataRestoreSnapshotAsync(runtime, workspace));
@@ -271,6 +273,125 @@ public sealed class PostgresRoleAndRestoreTests(PostgresTestDatabase fixture) : 
     await using var restoredMigrator = fixture.CreateMigratorPeer(restored);
     Assert.Empty(await restoredMigrator.Database.GetPendingMigrationsAsync());
   }
+
+  [Fact]
+  public async Task PopulatedD6UpgradeAndD5RestorePreserveFileOperationsAndDispatchGuard()
+  {
+    await using var source = await fixture.CreateDatabaseAsync();
+    await fixture.PrepareRuntimeAsync(source);
+    await using (var migrator = fixture.CreateMigratorPeer(source))
+      await migrator.GetService<IMigrator>().MigrateAsync("20261128110000_TopicSiblingNames");
+    await PostgresTestDatabase.VerifyPermissionsAsync(source);
+    var workspace = Guid.NewGuid();
+    var topic = await PostgresSeed.InsertActiveWorkspaceAsync(source, Guid.NewGuid(), workspace, "d5-restore");
+    var original = Guid.NewGuid();
+    await source.Database.ExecuteSqlInterpolatedAsync($"""
+        INSERT INTO minidocs.documents(id, workspace_id, topic_id, via_file_id, title, kind, availability, version)
+        VALUES ({original}, {workspace}, {topic}, {Guid.NewGuid()}, 'D6 original', 'note', 'available', 7)
+        """);
+    var before = await MetadataRestoreSnapshotAsync(source, workspace);
+    await using (var migrator = fixture.CreateMigratorPeer(source))
+      await migrator.Database.MigrateAsync();
+    await PostgresTestDatabase.VerifyPermissionsAsync(source);
+    Assert.Equal(before, await MetadataRestoreSnapshotAsync(source, workspace));
+
+    var keep = (Document: Guid.NewGuid(), Operation: Guid.NewGuid(), Request: Guid.NewGuid());
+    var remove = (Document: Guid.NewGuid(), Operation: Guid.NewGuid(), Request: Guid.NewGuid());
+    var unknown = (Document: Guid.NewGuid(), Operation: Guid.NewGuid(), Request: Guid.NewGuid());
+    var worker = Guid.NewGuid();
+    var delete = Guid.NewGuid();
+    var metadataHash = System.Security.Cryptography.SHA256.HashData(new byte[] { 4, 5, 6 });
+    var digest = System.Security.Cryptography.SHA256.HashData(new byte[] { 1, 2, 3 });
+    await using (var runtime = fixture.CreateRuntimePeer(source))
+    {
+      await AssertRuntimePrivilegesAsync(runtime);
+      foreach (var upload in new[] { keep, remove })
+      {
+        var reserve = await LocalWriteTransaction.ExecuteAsync(runtime, ct => Reserve(runtime, upload, ct), value => value == 1);
+        Assert.Equal(LocalWriteStatus.Committed, reserve.Status);
+        var begin = await LocalWriteTransaction.ExecuteAsync(runtime, ct => OperationLeasePersistence.TryBeginUploadAsync(
+            runtime, workspace, upload.Document, upload.Operation, 1, worker, TimeSpan.FromMinutes(1), ct), value => value.HasValue);
+        Assert.Equal(LocalWriteStatus.Committed, begin.Status);
+        var remoteId = Guid.NewGuid();
+        var observed = await LocalWriteTransaction.ExecuteAsync(runtime, ct => OperationLeasePersistence.TryRecordUploadRemoteAsync(
+            runtime, workspace, upload.Document, upload.Operation, begin.Value!.Value, remoteId, ct), value => value.HasValue);
+        Assert.Equal(LocalWriteStatus.Committed, observed.Status);
+        var measured = await LocalWriteTransaction.ExecuteAsync(runtime, ct => OperationLeasePersistence.TryRecordUploadDigestAsync(
+            runtime, workspace, upload.Document, upload.Operation, observed.Value!.Value, 3, digest, ct), value => value.HasValue);
+        Assert.Equal(LocalWriteStatus.Committed, measured.Status);
+        var completed = await LocalWriteTransaction.ExecuteAsync(runtime, ct => OperationLeasePersistence.TryCompleteUploadAsync(
+            runtime, workspace, upload.Document, upload.Operation, 1, measured.Value!.Value, remoteId, 3, digest, ct), value => value);
+        Assert.Equal(LocalWriteStatus.Committed, completed.Status);
+      }
+      var trashed = await LocalWriteTransaction.ExecuteAsync(runtime, ct => TrashPersistence.TryTrashAsync(
+          runtime, workspace, remove.Document, 2, ct), value => value);
+      Assert.Equal(LocalWriteStatus.Committed, trashed.Status);
+      var purge = await LocalWriteTransaction.ExecuteAsync(runtime, ct => TrashPersistence.TryBeginPurgeAsync(
+          runtime, workspace, remove.Document, 3, delete, worker, TimeSpan.FromMinutes(1), ct), value => value.HasValue);
+      Assert.Equal(LocalWriteStatus.Committed, purge.Status);
+      // Synthetic confirmed result; this is a database backup/restore test, not remote evidence.
+      var purged = await LocalWriteTransaction.ExecuteAsync(runtime, ct => TrashPersistence.TryCompleteConfirmedPurgeAsync(
+          runtime, workspace, remove.Document, delete, purge.Value!.Value, ct), value => value);
+      Assert.Equal(LocalWriteStatus.Committed, purged.Status);
+      var pending = await LocalWriteTransaction.ExecuteAsync(runtime, ct => Reserve(runtime, unknown, ct), value => value == 1);
+      Assert.Equal(LocalWriteStatus.Committed, pending.Status);
+      var dispatch = await LocalWriteTransaction.ExecuteAsync(runtime, ct => OperationLeasePersistence.TryBeginUploadAsync(
+          runtime, workspace, unknown.Document, unknown.Operation, 1, worker, TimeSpan.FromMinutes(1), ct), value => value.HasValue);
+      Assert.Equal(LocalWriteStatus.Committed, dispatch.Status);
+      await source.Database.ExecuteSqlInterpolatedAsync($"""
+          UPDATE minidocs.file_operations SET lease_until = clock_timestamp() - interval '1 second'
+          WHERE id = {unknown.Operation}
+          """);
+      var recovered = await LocalWriteTransaction.ExecuteAsync(runtime, ct => OperationLeasePersistence.TryRecoverExpiredUploadAsync(
+          runtime, workspace, unknown.Document, unknown.Operation, dispatch.Value!.Value.Version, ct), value => value);
+      Assert.Equal(LocalWriteStatus.Committed, recovered.Status);
+    }
+
+    var fileSnapshot = await FileRestoreSnapshotAsync(source, workspace);
+    var documentSnapshot = await MetadataRestoreSnapshotAsync(source, workspace);
+    await using var restored = await fixture.CreateDatabaseAsync();
+    await fixture.RestoreCopyAsync(source, restored);
+    await restored.Database.ExecuteSqlRawAsync(ReadRoleScript("RestoreDatabaseConnect.sql"));
+    await PostgresTestDatabase.VerifyPermissionsAsync(restored);
+    await using var restoredRuntime = fixture.CreateRuntimePeer(restored);
+    await AssertRuntimePrivilegesAsync(restoredRuntime);
+    Assert.Equal(fileSnapshot, await FileRestoreSnapshotAsync(restoredRuntime, workspace));
+    Assert.Equal(documentSnapshot, await MetadataRestoreSnapshotAsync(restoredRuntime, workspace));
+    var saved = await restoredRuntime.FileOperations.ObserveAllWorkspaces().AsNoTracking().ToListAsync();
+    Assert.Equal(2, saved.Count);
+    Assert.Equal(FileOperationState.Completed, saved.Single(op => op.Id == keep.Operation).State);
+    Assert.Equal(FileOperationState.Unknown, saved.Single(op => op.Id == unknown.Operation).State);
+    Assert.Equal(remove.Request, (await restoredRuntime.UploadRequestTombstones.ObserveAllWorkspaces().AsNoTracking().SingleAsync()).RequestId);
+    Assert.Equal(delete, (await restoredRuntime.FileOperationReceipts.ObserveAllWorkspaces().AsNoTracking().SingleAsync()).OperationId);
+    var stored = await restoredRuntime.Database.SqlQuery<byte[]>($"""
+        SELECT request_metadata_hash AS "Value" FROM minidocs.file_operations WHERE id = {keep.Operation}
+        """).SingleAsync();
+    Assert.Equal(metadataHash, stored);
+    var blocked = await LocalWriteTransaction.ExecuteAsync(restoredRuntime,
+        ct => Reserve(restoredRuntime, (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), ct), value => value == 2);
+    Assert.Equal(LocalWriteStatus.Committed, blocked.Status);
+    Assert.Equal((short)2, blocked.Value);
+    var retired = await LocalWriteTransaction.ExecuteAsync(restoredRuntime,
+        ct => Reserve(restoredRuntime, (Guid.NewGuid(), Guid.NewGuid(), remove.Request), ct), value => value == 0);
+    Assert.Equal(LocalWriteStatus.Committed, retired.Status);
+    Assert.Equal((short)0, retired.Value);
+    Assert.Equal(fileSnapshot, await FileRestoreSnapshotAsync(restoredRuntime, workspace));
+
+    Task<short> Reserve(MiniDocsDbContext db, (Guid Document, Guid Operation, Guid Request) upload, CancellationToken ct) =>
+        D2Commands.InvokeAsync<short>(db, $"""
+            SELECT minidocs.command_d5_reserve_upload({workspace}, {upload.Document}, {topic}, {upload.Operation},
+              {upload.Request}, 'D5 PDF', 'note', 'file.pdf', DATE '2026-11-29', {metadataHash})
+            """, ct);
+  }
+
+  private static async Task<string> FileRestoreSnapshotAsync(MiniDocsDbContext db, Guid workspace) =>
+      (await db.Database.SqlQuery<string>($"""
+          SELECT jsonb_build_object(
+            'operations', (SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id) FROM minidocs.file_operations o WHERE o.workspace_id = {workspace}),
+            'tombstones', (SELECT jsonb_agg(to_jsonb(t) ORDER BY t.request_id) FROM minidocs.upload_request_tombstones t WHERE t.workspace_id = {workspace}),
+            'receipts', (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.operation_id) FROM minidocs.file_operation_receipts r WHERE r.workspace_id = {workspace})
+          )::text AS "Value"
+          """).ToListAsync()).Single();
 
   // Compare complete rows, including IDs, timestamps, version/ETag sources and
   // relationship rows, not just counts. Stable ordering survives pg_restore.

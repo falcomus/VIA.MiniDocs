@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test('Workspace behält das gewählte Thema bei wiederholtem Tabwechsel', async ({
   page,
@@ -6,9 +6,7 @@ test('Workspace behält das gewählte Thema bei wiederholtem Tabwechsel', async 
 }) => {
   const origin = process.env.MINIDOCS_E2E_ORIGIN!;
   await page.goto(origin);
-  await page.getByLabel('Benutzername').fill('browser-d6');
-  await page.getByLabel('Passwort').fill(process.env.MINIDOCS_E2E_ADMIN_PASSWORD!);
-  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await loginWorkspace(page);
   await page.getByRole('button', { name: 'Neues Thema auf oberster Ebene' }).click();
   await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Tabwechsel-Thema');
   await page.getByRole('dialog').locator('button[type=submit]').click();
@@ -36,9 +34,7 @@ test('Workspace behält das gewählte Thema bei wiederholtem Tabwechsel', async 
 
 test('persistente Dokumentübersicht: Drag & Drop, Undo und Reload', async ({ page }) => {
   await page.goto(process.env.MINIDOCS_E2E_ORIGIN!);
-  await page.getByLabel('Benutzername').fill('browser-d6');
-  await page.getByLabel('Passwort').fill(process.env.MINIDOCS_E2E_ADMIN_PASSWORD!);
-  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await loginWorkspace(page);
   const topics = page.getByRole('navigation', { name: 'Themen' });
   const overview = page.getByRole('region', { name: 'Dokumentübersicht' });
   const doc = overview
@@ -74,9 +70,7 @@ test('legt einen Tag aus der persistenten Dokumentauswahl an und erhält die Zuo
   page,
 }) => {
   await page.goto(process.env.MINIDOCS_E2E_ORIGIN!);
-  await page.getByLabel('Benutzername').fill('browser-d6');
-  await page.getByLabel('Passwort').fill(process.env.MINIDOCS_E2E_ADMIN_PASSWORD!);
-  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await loginWorkspace(page);
   await page.getByRole('searchbox', { name: 'Dokumente suchen' }).fill('Persistentes Testdokument');
   const doc = page.locator('[data-document-id]').filter({ hasText: 'Persistentes Testdokument' });
   const dialog = page.getByRole('dialog');
@@ -97,9 +91,7 @@ test('zwei Tabs: älterer Themenentwurf darf neuere Serverversion nicht übersch
   context,
 }) => {
   await page.goto(process.env.MINIDOCS_E2E_ORIGIN!);
-  await page.getByLabel('Benutzername').fill('browser-d6');
-  await page.getByLabel('Passwort').fill(process.env.MINIDOCS_E2E_ADMIN_PASSWORD!);
-  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await loginWorkspace(page);
   await page.getByRole('button', { name: 'Neues Thema auf oberster Ebene' }).click();
   await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Konflikt-Thema');
   await page.getByRole('dialog').locator('button[type=submit]').click();
@@ -146,3 +138,16 @@ test('zwei Tabs: älterer Themenentwurf darf neuere Serverversion nicht übersch
     await other.close();
   }
 });
+
+async function loginWorkspace(page: Page) {
+  const origin = process.env.MINIDOCS_E2E_ORIGIN!;
+  await page.getByLabel('Benutzername').fill('browser-d6');
+  await page.getByLabel('Passwort').fill(process.env.MINIDOCS_E2E_ADMIN_PASSWORD!);
+  const login = page.waitForResponse(
+    (reply) =>
+      reply.request().method() === 'POST' && reply.url() === `${origin}/api/v1/session/login`,
+  );
+  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  expect((await login).status(), 'Login browser-d6: HTTP-Status').toBe(200);
+  await expect(page.getByRole('region', { name: 'Dokumentübersicht' })).toBeVisible();
+}

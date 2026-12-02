@@ -20,6 +20,10 @@ describe('KU-Suchsemantik', () => {
     expect(search('FRUHJAHR')[0]?.documentId).toBe('demo-1');
     expect(search('fruehjahr')).toEqual([]);
   });
+  it('behandelt eine reine Leerraumabfrage wie eine leere Suche', () => {
+    expect(parseSearchQuery(' \t\n ')).toEqual([]);
+    expect(search(' \t\n ')).toEqual(search(''));
+  });
   it('zerlegt Phrasen und Einzelbegriffe wie die Referenz', () => {
     expect(parseSearchQuery('  "Nächste Schritte" PROJEKT ')).toEqual([
       'nachste schritte',
@@ -69,6 +73,14 @@ describe('KU-Suchsemantik', () => {
       ]).map((r) => r.documentId),
     ).toEqual(['demo-3', 'demo-1']);
     expect(search('frühjahr')[0].hit).toEqual({ page: 2, term: 'fruhjahr' });
+  });
+  it('sortiert ohne Mutation und behält bei gleicher Relevanz die Eingabereihenfolge', () => {
+    const results = search('schritte').map((result) => ({ ...result, score: 1 }));
+    const original = [...results];
+    const sorted = sortByRelevance(results);
+    expect(sorted).not.toBe(results);
+    expect(sorted).toEqual(original);
+    expect(results).toEqual(original);
   });
   it('behandelt fehlende und leere Transkripte', () => {
     const docs: DocumentSummary[] = [

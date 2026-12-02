@@ -53,7 +53,10 @@ internal sealed partial class ViaDocsFiles
             else if (response.Content.Headers.Contains("Content-Range"))
                 return Error<ViaDocsOriginal>(ViaDocsFailureKind.Contract, status);
 
-            var metadata = new ViaDocsContentHeaders(ViaDocsFileMedia.Pdf, length, new(identity, id, null, tag.Tag));
+            var metadata = new ViaDocsContentHeaders(ViaDocsFileMedia.Pdf, length, new(identity, id, null, tag.Tag))
+            {
+                LastModified = response.Content.Headers.LastModified
+            };
             IViaDocsBody? body = null;
             if (!head)
             {
@@ -118,7 +121,10 @@ internal sealed partial class ViaDocsFiles
             var body = new ViaDocsResponseBody(response, stream, budget, clock, Settings.DownloadIdleSeconds, Settings.PreviewBytes, length);
             transferred = true;
             return Success<ViaDocsPreview>(new ViaDocsPreview.Rendered(
-                new(ViaDocsFileMedia.Png, length, new(identity, id, size, tag.Tag)), body));
+                new(ViaDocsFileMedia.Png, length, new(identity, id, size, tag.Tag))
+                {
+                    LastModified = response.Content.Headers.LastModified
+                }, body));
         }
         catch (Exception exception) when (IsResponseError(exception))
         {

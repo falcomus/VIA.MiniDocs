@@ -4,6 +4,7 @@ import { findTranscriptMatches, countReplaceMatches } from '../documents/transcr
 import type { TranscriptMatch, TranscriptOperation } from '../documents/transcriptOperations';
 import { Icon } from '../../components/Icon';
 import styles from './TranscriptPane.module.css';
+import type { PersistentTranscript } from './usePersistentTranscript';
 export function TranscriptPane({
   document,
   page,
@@ -12,8 +13,10 @@ export function TranscriptPane({
   editorRef,
   followPage = true,
   syncControl,
+  persistent,
 }: {
   readonly document: DocumentSummary;
+  readonly persistent?: PersistentTranscript;
   readonly page: number;
   readonly onPageChange: (page: number) => void;
   readonly onEdit: (operation: TranscriptOperation) => void;
@@ -60,16 +63,19 @@ export function TranscriptPane({
     setSelection(matches[index]);
     onPageChange(matches[index].page);
   }
+  const editDisabled = Boolean(persistent && (!persistent.ready || persistent.busy));
   function replaceOne() {
+    if (editDisabled) return;
     const match = matches[current < 0 ? 0 : current];
     if (!match) return;
     input.current?.focus();
     onEdit({ kind: 'replace-one', match, query, replacement });
     setSelection(null);
     setCursor(-1);
-    setNotice('Treffer ersetzt, sofern sich der Text geändert hat.');
+    if (!persistent) setNotice('Treffer ersetzt, sofern sich der Text geändert hat.');
   }
   function replaceAll() {
+    if (editDisabled || persistent?.dirty) return;
     const count = countReplaceMatches(document, query);
     if (!count) {
       setNotice('Keine wörtlichen Treffer zum Ersetzen.');
@@ -79,7 +85,7 @@ export function TranscriptPane({
     onEdit({ kind: 'replace-all', query, replacement });
     setSelection(null);
     setCursor(-1);
-    setNotice(`${count} ${count === 1 ? 'Stelle' : 'Stellen'} ersetzt.`);
+    if (!persistent) setNotice(`${count} ${count === 1 ? 'Stelle' : 'Stellen'} ersetzt.`);
   }
   return (
     <section className={styles.pane} aria-label="Transkript">
@@ -88,9 +94,13 @@ export function TranscriptPane({
         <span>
           {document.transcript
             ? document.transcript.edited
-              ? 'Bearbeitet · nur in dieser Sitzung'
+              ? persistent
+                ? 'Bearbeitet'
+                : 'Bearbeitet · nur in dieser Sitzung'
               : 'Vorhanden'
-            : 'Noch kein Transkript'}
+            : persistent && document.transcript === undefined
+              ? 'Transkriptstatus noch nicht geladen'
+              : 'Noch kein Transkript'}
         </span>
       </header>
       <div className={styles.search}>
@@ -139,13 +149,26 @@ export function TranscriptPane({
             value={replacement}
             onChange={(event) => setReplacement(event.target.value)}
           />
-          <button disabled={!matches.length} onClick={replaceOne}>
+          <button disabled={!matches.length || editDisabled} onClick={replaceOne}>
             Ersetzen
           </button>
-          <button disabled={!matches.length} onClick={replaceAll}>
+          <button
+            disabled={!matches.length || editDisabled || persistent?.dirty}
+            onClick={replaceAll}
+          >
             Alle ersetzen
           </button>
         </div>
+        {persistent && (
+          <div className={styles.group} role="group" aria-label="Transkript speichern">
+            <button type="button" disabled={!persistent.canSave} onClick={persistent.save}>
+              Speichern
+            </button>
+            <button type="button" disabled={persistent.busy} onClick={persistent.reload}>
+              Neu laden
+            </button>
+          </div>
+        )}
         {syncControl && (
           <label className={styles.syncScroll}>
             <input
@@ -163,6 +186,34 @@ export function TranscriptPane({
       <span role="status" className={styles.notice}>
         {notice}
       </span>
+      {persistent && (
+        <p role={persistent.error ? 'alert' : 'status'}>
+          {persistent.error ||
+            (persistent.busy
+              ? 'Transkript wird gespeichert …'
+              : persistent.dirty
+                ? 'Nicht gespeicherte Änderungen – bitte speichern oder neu laden.'
+                : persistent.ready
+                  ? persistent.notice || 'Serverstand geladen.'
+                  : 'Transkript wird geladen …')}
+        </p>
+      )}
+      {persistent &&
+        Array.from(persistent.drafts ?? [])
+          .filter(([number]) => number > (document.pages ?? 1))
+          .map(([number, text]) => (
+            <section key={number} className={styles.card} aria-label={`Entwurf Seite ${number}`}>
+              <p>
+                Seite {number} ist im aktuellen PDF nicht verfügbar. Bitte sichere den Entwurf durch
+                Kopieren.
+              </p>
+              <textarea
+                aria-label={`Nicht gespeicherter Entwurf Seite ${number}`}
+                value={text}
+                readOnly
+              />
+            </section>
+          ))}
       <div className={styles.cards}>
         {Array.from({ length: document.pages ?? 1 }, (_, index) => {
           const number = index + 1;
@@ -198,13 +249,16 @@ export function TranscriptPane({
                   setSelection(null);
                   setCursor(-1);
                 }}
+                readOnly={editDisabled}
                 spellCheck
               />
             </section>
           );
         })}
       </div>
-      <p>Änderungen gelten sofort im Arbeitsspeicher und gehen beim Neuladen verloren.</p>
+      {!persistent && (
+        <p>Änderungen gelten sofort im Arbeitsspeicher und gehen beim Neuladen verloren.</p>
+      )}
     </section>
   );
 }

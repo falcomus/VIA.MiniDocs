@@ -24,9 +24,13 @@ export function AppShell({
   openingMode,
   onOpeningModeChange,
   onImport,
+  onTranscriptImport,
+  showPrototype,
   accountActions,
 }: {
   readonly onImport?: (files: FileList) => void;
+  readonly onTranscriptImport?: () => void;
+  readonly showPrototype?: boolean;
   readonly accountActions?: ReactNode;
   readonly tags: readonly TagDefinition[];
   readonly onManageTags: () => void;
@@ -49,6 +53,8 @@ export function AppShell({
           openingMode={openingMode}
           onOpeningModeChange={onOpeningModeChange}
           onImport={onImport}
+          onTranscriptImport={onTranscriptImport}
+          showPrototype={showPrototype}
           accountActions={accountActions}
         />
         <div className={styles.layout}>
@@ -69,9 +75,13 @@ function Header({
   openingMode,
   onOpeningModeChange,
   onImport,
+  onTranscriptImport,
+  showPrototype,
   accountActions,
 }: {
   readonly onImport?: (files: FileList) => void;
+  readonly onTranscriptImport?: () => void;
+  readonly showPrototype?: boolean;
   readonly accountActions?: ReactNode;
   readonly openingMode: OpeningMode;
   readonly onOpeningModeChange: (mode: OpeningMode) => void;
@@ -82,10 +92,17 @@ function Header({
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   return (
-    <AppHeader subtitle={onImport ? 'Prototyp · Notizen-Archiv' : 'Notizen-Archiv'}>
+    <AppHeader
+      subtitle={(showPrototype ?? !!onImport) ? 'Prototyp · Notizen-Archiv' : 'Notizen-Archiv'}
+    >
       <SearchControls search={search} onChange={onSearchChange} tags={tags} />
       <div className={styles.actions}>
-        <button className={styles.button} disabled>
+        <button
+          type="button"
+          className={styles.button}
+          disabled={!onTranscriptImport}
+          onClick={onTranscriptImport}
+        >
           <Icon name="text" />
           Transkripte importieren
         </button>

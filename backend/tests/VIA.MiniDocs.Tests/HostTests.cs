@@ -39,6 +39,40 @@ public class HostTests
     }
 
     [Fact]
+    public async Task ProductionServesReleaseFrontendWithoutFallbackForUnknownRoutes()
+    {
+        using var keys = new SessionKeyRingFixture();
+        var webRoot = keys.Root.CreateSubdirectory("wwwroot");
+        var assets = webRoot.CreateSubdirectory("assets");
+        const string entry = "<!doctype html><title>MiniDocs release</title>";
+        File.WriteAllText(Path.Combine(webRoot.FullName, "index.html"), entry);
+        File.WriteAllText(Path.Combine(assets.FullName, "pdf.worker-test1234.mjs"), "export {};");
+        using var host = Host("Production", keys).WithWebHostBuilder(builder => builder.UseWebRoot(webRoot.FullName));
+        using var client = host.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        foreach (var path in new[] { "/", "/index.html" })
+        {
+            using var response = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+            Assert.True(response.Headers.CacheControl?.NoStore == true);
+            Assert.Equal(entry, await response.Content.ReadAsStringAsync());
+        }
+        using var worker = await client.GetAsync("/assets/pdf.worker-test1234.mjs");
+        Assert.Equal(HttpStatusCode.OK, worker.StatusCode);
+        Assert.Equal("text/javascript", worker.Content.Headers.ContentType?.MediaType);
+        var cache = Assert.IsType<CacheControlHeaderValue>(worker.Headers.CacheControl);
+        Assert.Contains("immutable", cache.ToString());
+        Assert.Equal(TimeSpan.FromDays(365), cache.MaxAge);
+        client.DefaultRequestHeaders.Accept.ParseAdd("text/html");
+        foreach (var path in new[] { "/api/v1/unknown", "/health/unknown", "/assets/missing.js", "/unknown" })
+        {
+            using var response = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.NotEqual(entry, await response.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
     public void ErrorHandlerRegisteredInDependencyInjection()
     {
         using var keys = new SessionKeyRingFixture();

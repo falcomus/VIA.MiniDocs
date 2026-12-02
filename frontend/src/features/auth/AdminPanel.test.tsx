@@ -163,20 +163,82 @@ it('unterbricht eine laufende Admin-Aktion bei Rollenentzug', async () => {
   expect(screen.queryByText('spätes-token')).not.toBeInTheDocument();
 });
 
-it('verwirft einen technischen Token beim Abbruch und verlangt die Bestätigung', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => result(200, { items: [], nextCursor: null })),
-  );
+it('zeigt technische Optionen nur im Notfall, validiert den Token und verwirft ihn beim Abbruch', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/antiforgery')) return result(200, { requestToken: 'csrf' });
+    if (init?.method === 'POST')
+      return result(202, { workspaceId: 'w', userName: 'Clara', state: 'ready' });
+    return result(200, {
+      items: String(input).endsWith('/provisioning')
+        ? [{ workspaceId: 'w', userName: 'Clara', state: 'pending_invitation' }]
+        : [],
+      nextCursor: null,
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
   render(<AdminPanel api={new ApiClient()} onUnauthorized={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText('Workspace-ID'), { target: { value: 'w' } });
+  expect(await screen.findByText('Clara · Einrichtung ausstehend')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Technische Einladung')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Technische Optionen (Notfall)' }));
+  fireEvent.change(screen.getByLabelText('Benutzer auswählen'), { target: { value: 'w' } });
   fireEvent.change(screen.getByLabelText('Technische Einladung'), { target: { value: 'secret' } });
+  fireEvent.click(screen.getByLabelText(/Ich bestätige die Übergabe/));
   expect(screen.getByRole('button', { name: 'Einladung hinterlegen' })).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('unvollständig oder ungültig');
+  fireEvent.change(screen.getByLabelText('Technische Einladung'), {
+    target: { value: 'c'.repeat(64) },
+  });
   fireEvent.click(screen.getByLabelText(/Ich bestätige die Übergabe/));
   expect(screen.getByRole('button', { name: 'Einladung hinterlegen' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: 'Eingabe verwerfen' }));
   expect(screen.getByLabelText('Technische Einladung')).toHaveValue('');
   expect(screen.getByRole('button', { name: 'Einladung hinterlegen' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Technische Einladung'), {
+    target: { value: ` ${'c'.repeat(64)} ` },
+  });
+  fireEvent.click(screen.getByLabelText(/Ich bestätige die Übergabe/));
+  fireEvent.click(screen.getByRole('button', { name: 'Einladung hinterlegen' }));
+  expect(await screen.findByText(/Verarbeitung wurde angenommen/)).toBeInTheDocument();
+  const writes = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
+  expect(writes).toHaveLength(1);
+  expect(String(writes[0][0])).toBe('/api/v1/admin/workspaces/w/technical-invitation');
+  expect(JSON.parse(String(writes[0][1]?.body))).toEqual({ token: 'c'.repeat(64) });
+  fireEvent.click(screen.getByRole('button', { name: 'Technische Optionen schließen' }));
+  expect(screen.queryByLabelText('Technische Einladung')).not.toBeInTheDocument();
+});
+
+it('aktualisiert die automatische Speichereinrichtung ohne Schreibzugriff', async () => {
+  let state = 'pending_invitation';
+  const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+    result(200, {
+      items: String(input).endsWith('/provisioning')
+        ? [{ workspaceId: 'w', userName: 'Clara', state }]
+        : [],
+      nextCursor: null,
+    }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  vi.useFakeTimers();
+  try {
+    const view = render(<AdminPanel api={new ApiClient()} onUnauthorized={vi.fn()} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText('Clara · Einrichtung ausstehend')).toBeInTheDocument();
+    state = 'active';
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10000);
+    });
+    expect(screen.getByText('Clara · Technisch aktiv')).toBeInTheDocument();
+    const calls = fetcher.mock.calls.length;
+    view.unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20000);
+    });
+    expect(fetcher.mock.calls).toHaveLength(calls);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('fragt mehrere angenommene Workspaces unabhängig nach ihrer Wartezeit ab', async () => {
@@ -363,3 +425,33 @@ function result(status: number, body: unknown) {
     headers: new Headers(),
   } as Response;
 }
+
+it('blendet erledigte Kundeneinladungen aus und macht sie über die Historie sichtbar', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) =>
+      result(200, {
+        items: String(input).endsWith('/invitations')
+          ? [
+              { id: 'offen', expiresAt: '2099-01-01T00:00:00Z' },
+              {
+                id: 'erledigt',
+                expiresAt: '2099-01-01T00:00:00Z',
+                redeemedAt: '2026-01-01T00:00:00Z',
+              },
+              { id: 'abgelaufen', expiresAt: '2000-01-01T00:00:00Z' },
+            ]
+          : [],
+        nextCursor: null,
+      }),
+    ),
+  );
+  render(<AdminPanel api={new ApiClient()} onUnauthorized={vi.fn()} />);
+  expect(await screen.findByText('offen')).toBeInTheDocument();
+  expect(screen.queryByText('erledigt')).not.toBeInTheDocument();
+  expect(screen.queryByText('abgelaufen')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Auch erledigte/ }));
+  expect(screen.getByText('erledigt')).toBeInTheDocument();
+  expect(screen.getByText('abgelaufen')).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'Widerrufen' })).toHaveLength(1);
+});

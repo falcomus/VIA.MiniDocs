@@ -27,6 +27,13 @@ builder.Services.AddOpenApi(options =>
       schema.Required.Add("traceId");
     }
     WorkspaceMetadataSchemas.Configure(schema, context.JsonTypeInfo.Type);
+    if (context.JsonTypeInfo.Type == typeof(TranscriptReplaceInput) && schema.Properties is { } properties)
+    {
+      properties["query"] = new OpenApiSchema { Type = JsonSchemaType.String, MinLength = 1, MaxLength = 4096 };
+      properties["replacement"] = new OpenApiSchema { Type = JsonSchemaType.String, MaxLength = 4096 };
+      schema.Required = new HashSet<string> { "query", "replacement" };
+    }
+    WorkspaceFileOpenApi.ConfigureSchema(schema, context.JsonTypeInfo.Type);
     return Task.CompletedTask;
   });
   options.AddOperationTransformer(async (operation, context, token) =>
@@ -42,6 +49,18 @@ builder.Services.AddOpenApi(options =>
                 ["application/json"] = new() { Schema = await context.GetOrCreateSchemaAsync(body, cancellationToken: token) }
             }
         };
+    if (context.Description.HttpMethod == "POST" && context.Description.RelativePath == "api/v1/documents/uploads")
+    {
+        operation.Parameters ??= [];
+        operation.Parameters.Add(new OpenApiParameter { Name = "X-Request-ID", In = ParameterLocation.Header,
+            Required = true, Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" } });
+        operation.RequestBody = new OpenApiRequestBody { Required = true,
+            Content = new Dictionary<string, OpenApiMediaType> { ["multipart/form-data"] = new()
+            { Schema = new OpenApiSchema { Type = JsonSchemaType.Object,
+                Required = new HashSet<string> { "metadata", "file" }, Properties = new Dictionary<string, IOpenApiSchema>
+                { ["metadata"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "JSON upload metadata" },
+                  ["file"] = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" } } } } } };
+    }
     if (context.Description.HttpMethod == "GET" &&
         context.Description.RelativePath is "api/v1/admin/users" or "api/v1/admin/invitations" or "api/v1/admin/provisioning")
     {
@@ -97,23 +116,38 @@ builder.Services.AddOpenApi(options =>
     {
         var path = context.Description.RelativePath;
         var method = context.Description.HttpMethod;
-        if (method is "PATCH" or "PUT" or "DELETE")
+        if (method is "PATCH" or "PUT" or "DELETE" ||
+            method == "POST" && (path is "api/v1/documents/{id:guid}/trash" or "api/v1/trash/{id:guid}/restore" or
+                "api/v1/documents/{id:guid}/transcript/replace-all" or "api/v1/pending-transcripts/{id:guid}/assign"))
         {
             operation.Parameters ??= [];
             operation.Parameters.Add(new OpenApiParameter { Name = "If-Match", In = ParameterLocation.Header,
                 Required = true, Schema = new OpenApiSchema { Type = JsonSchemaType.String } });
         }
-        if (method == "GET" && path is "api/v1/tags" or "api/v1/documents")
+        if (method == "POST" && path == "api/v1/pending-transcripts/{id:guid}/assign")
+        {
+            operation.Parameters ??= [];
+            operation.Parameters.Add(new OpenApiParameter { Name = "X-Transcript-If-Match", In = ParameterLocation.Header,
+                Required = true, Schema = new OpenApiSchema { Type = JsonSchemaType.String } });
+        }
+        if (method == "GET" && path is "api/v1/tags" or "api/v1/documents" or "api/v1/pending-transcripts" or "api/v1/search")
         {
             operation.Parameters ??= [];
             operation.Parameters.Add(new OpenApiParameter { Name = "cursor", In = ParameterLocation.Query,
                 Schema = new OpenApiSchema { Type = JsonSchemaType.String, MaxLength = 2048 } });
             operation.Parameters.Add(new OpenApiParameter { Name = "limit", In = ParameterLocation.Query,
                 Schema = new OpenApiSchema { Type = JsonSchemaType.Integer, Minimum = "1", Maximum = "100" } });
-            if (path == "api/v1/documents")
+            if (path is "api/v1/documents" or "api/v1/search")
             {
+                if (path == "api/v1/search")
+                {
+                    operation.Parameters.Add(new OpenApiParameter { Name = "q", In = ParameterLocation.Query,
+                        Schema = new OpenApiSchema { Type = JsonSchemaType.String, MaxLength = 512 } });
+                    operation.Parameters.Add(new OpenApiParameter { Name = "mode", In = ParameterLocation.Query,
+                        Schema = new OpenApiSchema { Type = JsonSchemaType.String, Enum = ["title", "full"] } });
+                }
                 operation.Parameters.Add(new OpenApiParameter { Name = "sort", In = ParameterLocation.Query,
-                    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Enum = ["date-desc", "date-asc", "title"] } });
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Enum = path == "api/v1/search" ? ["relevance", "date-desc", "date-asc", "title"] : ["date-desc", "date-asc", "title"] } });
                 operation.Parameters.Add(new OpenApiParameter { Name = "topicId", In = ParameterLocation.Query,
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" } });
                 operation.Parameters.Add(new OpenApiParameter { Name = "tagIds", In = ParameterLocation.Query,
@@ -132,7 +166,8 @@ builder.Services.AddOpenApi(options =>
         }
         if (operation.Responses is not null && (method == "PATCH" || method == "PUT" ||
             (method is "GET" or "DELETE" && path?.Contains("{id:guid}", StringComparison.Ordinal) == true) ||
-            operation.Responses.ContainsKey("201")))
+            operation.Responses.ContainsKey("201") ||
+            (method == "POST" && path is "api/v1/documents/{id:guid}/transcript/replace-all" or "api/v1/pending-transcripts/{id:guid}/assign")))
         {
             if (operation.Responses.TryGetValue("201", out var tagged) || operation.Responses.TryGetValue("200", out tagged))
             {
@@ -141,6 +176,24 @@ builder.Services.AddOpenApi(options =>
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String } };
             }
         }
+        if (method == "DELETE" && path == "api/v1/documents/{id:guid}/transcript/pages/{page:int}" &&
+            operation.Responses?.TryGetValue("204", out var removed) == true)
+        {
+            ((OpenApiResponse)removed).Headers ??= new Dictionary<string, IOpenApiHeader>();
+            ((OpenApiResponse)removed).Headers!["ETag"] = new OpenApiHeader { Required = true,
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String } };
+        }
+    }
+    WorkspaceFileOpenApi.Configure(operation, context.Description.RelativePath, context.Description.HttpMethod);
+    if ((context.Description.RelativePath is "api/v1/operations/{id:guid}" or "api/v1/trash/{id:guid}/operations/{requestId:guid}") &&
+        context.Description.HttpMethod == "GET")
+    {
+        var response = (OpenApiResponse)operation.Responses!["200"];
+        response.Content!["application/json"].Schema = new OpenApiSchema
+        {
+            OneOf = [await context.GetOrCreateSchemaAsync(typeof(LocalFileOperation), cancellationToken: token),
+                await context.GetOrCreateSchemaAsync(typeof(CompletedDeleteOperation), cancellationToken: token)]
+        };
     }
     if (context.Description.RelativePath == "api/v1/_contract-fixtures/nullable")
         ((OpenApiResponse)operation.Responses!["200"]).Headers = new Dictionary<string, IOpenApiHeader>
@@ -171,6 +224,26 @@ if (localOperation)
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
 if (app.Environment.IsProduction()) app.UseHsts();
+// Vite uses hash-based navigation. Only the public release entry point and
+// its generated assets are served here; API and unknown paths are never SPA fallbacks.
+if (app.Environment.IsProduction() && app.Environment.WebRootFileProvider.GetFileInfo("index.html").Exists)
+{
+    app.UseWhen(context => context.Request.Path == "/" || context.Request.Path == "/index.html" ||
+        context.Request.Path.StartsWithSegments("/assets"), frontend =>
+    {
+        frontend.UseDefaultFiles();
+        var contentTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+        contentTypes.Mappings[".mjs"] = "text/javascript";
+        frontend.UseStaticFiles(new StaticFileOptions
+        {
+            ContentTypeProvider = contentTypes,
+            OnPrepareResponse = context => context.Context.Response.Headers.CacheControl =
+                context.Context.Request.Path.StartsWithSegments("/assets")
+                    ? "public, max-age=31536000, immutable"
+                    : "no-store"
+        });
+    });
+}
 app.UseRouting();
 app.UseMiddleware<SessionMiddleware>();
 app.UseAuthentication();
@@ -180,6 +253,7 @@ app.MapMiniDocsSessions();
 app.MapD4B();
 app.MapD4C();
 app.MapD6();
+app.MapD5Local();
 if (app.Environment.IsEnvironment("ContractTests"))
 {
     app.MapOpenApi();

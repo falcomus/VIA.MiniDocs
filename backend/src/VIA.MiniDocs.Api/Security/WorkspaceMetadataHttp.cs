@@ -72,7 +72,7 @@ internal sealed record BatchMove(MoveItem[] Items);
 internal sealed record BatchTags(VersionedDocument[] Items, Guid TagId, [property: JsonRequired] bool On);
 internal sealed class WorkspaceMetadataRoute;
 
-internal static class WorkspaceMetadataHttp
+internal static partial class WorkspaceMetadataHttp
 {
   internal static void MapD6(this WebApplication app)
   {
@@ -91,6 +91,15 @@ internal static class WorkspaceMetadataHttp
     tags.MapPost("", CreateTag).D6Write<TagCreate>().Produces<TagDto>(201).ProducesProblem(409);
     tags.MapPatch("/{id:guid}", UpdateTag).D6Write<TagPatch>().D6Versioned().Produces<TagDto>();
     tags.MapDelete("/{id:guid}", DeleteTag).WithMetadata(new ValidateSessionAntiforgery()).D6Versioned().Produces(204);
+    var pending = routes.MapGroup("/pending-transcripts");
+    pending.MapGet("", GetPendingTranscripts).Produces<Page<PendingTranscriptDto>>();
+    pending.MapGet("/{id:guid}", GetPendingTranscript).Produces<PendingTranscriptDto>().ProducesProblem(404);
+    pending.MapPost("", CreatePendingTranscript).D6Write<PendingImport>().Produces<PendingTranscriptDto>(201).ProducesProblem(409);
+    pending.MapDelete("/{id:guid}", DiscardPendingTranscript)
+        .WithMetadata(new ValidateSessionAntiforgery()).D6Versioned().Produces(204);
+    pending.MapPost("/{id:guid}/assign", AssignPendingTranscript)
+        .D6Write<PendingAssignInput>().D6Versioned().Produces<PendingAssignmentResult>();
+    routes.MapGet("/search", SearchDocuments).Produces<Page<SearchResultDto>>();
     var docs = routes.MapGroup("/documents");
     docs.MapGet("", GetDocuments).Produces<Page<DocumentItem>>();
     docs.MapGet("/{id:guid}", GetDocument).Produces<DocumentItem>().ProducesProblem(404);
@@ -99,6 +108,13 @@ internal static class WorkspaceMetadataHttp
     docs.MapPost("/batch-tags", TagDocuments).D6Write<BatchTags>().D6Versioned().Produces<BatchDocuments>();
     docs.MapPut("/{id:guid}/tags/{tagId:guid}", AddDocumentTag).WithMetadata(new ValidateSessionAntiforgery()).D6Versioned().Produces<DocumentItem>();
     docs.MapDelete("/{id:guid}/tags/{tagId:guid}", RemoveDocumentTag).WithMetadata(new ValidateSessionAntiforgery()).D6Versioned().Produces<DocumentItem>();
+    docs.MapGet("/{id:guid}/transcript", GetTranscript).Produces<TranscriptDto>().ProducesProblem(404);
+    docs.MapPut("/{id:guid}/transcript/pages/{page:int}", PutTranscriptPage)
+        .D6Write<TranscriptPageInput>().D6Versioned().Produces<TranscriptDto>();
+    docs.MapDelete("/{id:guid}/transcript/pages/{page:int}", DeleteTranscriptPage)
+        .WithMetadata(new ValidateSessionAntiforgery()).D6Versioned().Produces(204);
+    docs.MapPost("/{id:guid}/transcript/replace-all", ReplaceAllTranscript)
+        .D6Write<TranscriptReplaceInput>().D6Versioned().Produces<TranscriptReplaceResult>();
   }
 
   private static RouteHandlerBuilder D6Write<T>(this RouteHandlerBuilder route) =>
@@ -429,9 +445,9 @@ internal static class WorkspaceMetadataHttp
     return result.Status == LocalWriteStatus.Committed ? result.Value! : rejected ?? Conflict(ctx);
   }
 
-  private static (string? Value, IResult? Error) ReadMatch(HttpContext ctx)
+  private static (string? Value, IResult? Error) ReadMatch(HttpContext ctx, string header = "If-Match")
   {
-    var values = ctx.Request.Headers.IfMatch;
+    var values = ctx.Request.Headers[header];
     return values.Count == 0 ? (null, Required(ctx)) :
         values.Count != 1 || !Strong(values[0]) ? (null, BoundedJson.Invalid(ctx)) : (values[0], null);
   }

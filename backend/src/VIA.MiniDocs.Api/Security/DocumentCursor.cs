@@ -9,10 +9,10 @@ namespace VIA.MiniDocs.Api.Security;
 /// <summary>Protects the original keyset position, independently of later document changes.</summary>
 internal sealed class DocumentCursor(IDataProtectionProvider protection)
 {
-  internal sealed record Position(Guid Id, string? Title, DateOnly? Date);
+  internal sealed record Position(Guid Id, string? Title, DateOnly? Date, long? Score = null);
   private readonly IDataProtector protector = protection.CreateProtector("VIA.MiniDocs.Workspace.Documents.Page.v1");
 
-  internal string Create(Guid workspace, string criteria, int limit, string sort, Guid id, string title, DateOnly? date)
+  internal string Create(Guid workspace, string criteria, int limit, string sort, Guid id, string title, DateOnly? date, long? score = null)
   {
     // Compact UTF-8 keeps even a 255-scalar Unicode title within the 2048-character cursor limit.
     using var stream = new MemoryStream();
@@ -22,7 +22,8 @@ internal sealed class DocumentCursor(IDataProtectionProvider protection)
       writer.Write(criteria);
       writer.Write(limit);
       writer.Write(id.ToByteArray());
-      if (sort == "title") writer.Write(title);
+      if (sort == "relevance") writer.Write(score ?? throw new ArgumentException("A score is required."));
+      else if (sort == "title") writer.Write(title);
       else writer.Write(date?.DayNumber ?? -1);
     }
     return WebEncoders.Base64UrlEncode(protector.Protect(stream.ToArray()));
@@ -50,14 +51,20 @@ internal sealed class DocumentCursor(IDataProtectionProvider protection)
       if (id == Guid.Empty) return false;
       string? title = null;
       DateOnly? date = null;
-      if (sort == "title") title = reader.ReadString();
+      long? score = null;
+      if (sort == "relevance")
+      {
+        score = reader.ReadInt64();
+        if (score < 0) return false;
+      }
+      else if (sort == "title") title = reader.ReadString();
       else
       {
         var day = reader.ReadInt32();
         if (day != -1) date = DateOnly.FromDayNumber(day);
       }
       if (stream.Position != stream.Length) return false;
-      after = new(id, title, date);
+      after = new(id, title, date, score);
       return true;
     }
     catch (Exception error) when (error is CryptographicException or FormatException or IOException or ArgumentException) { return false; }
