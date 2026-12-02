@@ -37,6 +37,7 @@ import type { PdfRequest } from './features/viewer/pdfTransfer';
 import type { ViewerSession } from './features/viewer/viewerModel';
 import { SelectionBar } from './features/documents/SelectionBar';
 import { TagDialog } from './features/documents/TagDialog';
+import { TrashPanel } from './features/documents/TrashPanel';
 import type { TagDialogState } from './features/documents/TagDialog';
 import type { PersistentWorkspace } from './features/documents/usePersistentWorkspace';
 import type { ReactNode } from 'react';
@@ -49,6 +50,10 @@ export function App({
   readonly accountActions?: ReactNode;
 } = {}) {
   const isPersistent = persistent !== undefined;
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [trashBusy, setTrashBusy] = useState(false);
+  const trashBusyRef = useRef(false);
+  const [trashConfirmation, setTrashConfirmation] = useState(false);
   const [view, setView] = useState<DocumentView>('grid');
   const [demoTopics, setTopics] = useState<readonly Topic[]>(() =>
     isPersistent ? [] : initialTopics,
@@ -259,6 +264,8 @@ export function App({
       if (!isFiles(event)) return;
       event.preventDefault();
       event.stopPropagation();
+      if (event.target instanceof Element && event.target.closest('[data-trash-drop-target]'))
+        return;
       importRef.current(Array.from(event.dataTransfer?.files ?? []));
     }
     window.addEventListener('dragover', over, true);
@@ -280,6 +287,16 @@ export function App({
     },
     navigationRevision,
   );
+  function moveToTrash(items: { id: string; etag?: string }[]) {
+    if (!persistent || persistent.busy || trashBusyRef.current) return;
+    void persistent.trashDocuments(items).then((result) => {
+      if (!result) return;
+      workspace.clear();
+      workspace.setMessage(
+        `${result.changed} Dokumente im Papierkorb.${result.failed.length ? ` ${result.failed.length} nicht bestätigt.` : ''}`,
+      );
+    });
+  }
   function navigate(id: TopicId) {
     navigationRevision.current++;
     workspace.clear();
@@ -544,6 +561,7 @@ export function App({
     movedCount === 1 ? '1 Dokument verschoben' : `${movedCount} Dokumente verschoben`;
   return (
     <AppShell
+      nestedModalOpen={trashConfirmation}
       onImport={(files) => importRef.current(Array.from(files))}
       onTranscriptImport={
         persistent
@@ -630,172 +648,247 @@ export function App({
           drag={drag}
           persistent={!!persistent}
         >
-          <TopicTree
-            topics={topics}
-            selectedTopicId={selectedTopicId}
-            onSelect={navigate}
-            documentTopicIds={documentTopicIds}
-            onNew={(id) => openDialog({ kind: 'new', parentId: id })}
-            onRename={(id) => openDialog({ kind: 'rename', id })}
-            onDelete={(id) => openDialog({ kind: 'delete', id })}
-            onMoveDialog={(id) => openDialog({ kind: 'move', id })}
-            documentDrag={documentDrag}
-            dropNavigation={dropNavigation}
-            drag={drag}
-          />
+          <div inert={trashBusy}>
+            <TopicTree
+              topics={topics}
+              selectedTopicId={selectedTopicId}
+              onSelect={(id) => {
+                if (trashBusyRef.current) return;
+                setTrashOpen(false);
+                navigate(id);
+              }}
+              documentTopicIds={documentTopicIds}
+              onNew={(id) => openDialog({ kind: 'new', parentId: id })}
+              onRename={(id) => openDialog({ kind: 'rename', id })}
+              onDelete={(id) => openDialog({ kind: 'delete', id })}
+              onMoveDialog={(id) => openDialog({ kind: 'move', id })}
+              documentDrag={documentDrag}
+              dropNavigation={dropNavigation}
+              drag={drag}
+            />
+            {persistent && (
+              <button
+                type="button"
+                data-trash-drop-target
+                className={documentDrag.trashTarget ? styles.trashDrop : undefined}
+                onDragOver={(event) => {
+                  if (
+                    documentDrag.overTrash(
+                      event.dataTransfer,
+                      !persistent.busy && !trashBusyRef.current && !trashOpen,
+                    )
+                  ) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.dataTransfer.dropEffect = 'move';
+                  }
+                }}
+                onDragLeave={documentDrag.leaveTrash}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  documentDrag.dropTrash(
+                    event.dataTransfer,
+                    !persistent.busy && !trashBusyRef.current && !trashOpen,
+                    moveToTrash,
+                  );
+                }}
+                onClick={() => {
+                  workspace.clear();
+                  setTrashOpen(true);
+                }}
+              >
+                Papierkorb
+              </button>
+            )}
+          </div>
         </Sidebar>
       }
     >
-      <Toolbar
-        searchActive={search.active}
-        queryActive={!!search.criteria.query.trim()}
-        sort={workspace.sort}
-        onSortChange={workspace.setSort}
-        zoom={workspace.zoom}
-        onZoomChange={workspace.setZoom}
-        view={view}
-        onViewChange={setView}
-        title={path.at(-1) ? topicDisplayName(path.at(-1)!, documentTopicIds) : 'Unbekanntes Thema'}
-        ancestors={path
-          .slice(0, -1)
-          .map((topic) => ({ ...topic, name: topicDisplayName(topic, documentTopicIds) }))}
-        onNavigate={navigate}
-      />
-      {search.active && (
-        <div className={styles.searchResults}>
-          {workspace.remoteSearch ? (
-            <>
-              <strong role="status">
-                {workspace.remoteSearch.loading
-                  ? 'Suche läuft …'
-                  : workspace.remoteSearch.error
-                    ? 'Suche fehlgeschlagen'
-                    : `${workspace.visible.length} Treffer auf Seite ${workspace.remoteSearch.pageNumber}`}
-              </strong>
-              <button
-                type="button"
-                aria-label="Vorherige Trefferseite"
-                disabled={!workspace.remoteSearch.hasPrevious || workspace.remoteSearch.loading}
-                onClick={() => {
-                  navigationRevision.current++;
-                  workspace.clear();
-                  workspace.remoteSearch?.previous();
-                }}
-              >
-                Zurück
-              </button>
-              <button
-                type="button"
-                aria-label="Nächste Trefferseite"
-                disabled={!workspace.remoteSearch.hasNext || workspace.remoteSearch.loading}
-                onClick={() => {
-                  navigationRevision.current++;
-                  workspace.clear();
-                  workspace.remoteSearch?.next();
-                }}
-              >
-                Weiter
-              </button>
-            </>
-          ) : (
-            <strong>{workspace.visible.length} Treffer</strong>
-          )}
-          <button onClick={() => changeSearch({ ...emptySearch, mode: search.criteria.mode })}>
-            Suche beenden
-          </button>
-        </div>
-      )}
-      <SelectionBar
-        count={workspace.selected.length}
-        download={(() => {
-          const doc = documents.find((item) => item.id === workspace.selected[0]);
-          return workspace.selected.length === 1 && doc?.demoUrl && doc.fileName
-            ? { url: doc.demoUrl, fileName: doc.fileName }
-            : undefined;
-        })()}
-        hasDocuments={workspace.visible.length > 0}
-        onAll={() => workspace.all(true)}
-        onClear={() => {
-          returnFocus.current = null;
-          fallbackFocus.current = selectedTopicId;
-          restoreFocus.current = true;
-          workspace.clear();
-        }}
-        onOpen={() => {
-          if (workspace.selected.length === 1) openDocument(workspace.selected[0]);
-        }}
-        onTags={() => openTags({ kind: 'picker', ids: workspace.selected })}
-        onMove={() => openDialog({ kind: 'documents', ids: workspace.selected })}
-      />
-      <div className={styles.statusBar}>
-        <span role="status" aria-label="Statusmeldung" className={styles.notice}>
-          {workspace.message}
-        </span>
-        {workspace.remoteSearch?.error && (
-          <p role="alert">
-            {workspace.remoteSearch.error}{' '}
-            <button
-              onClick={() => {
-                navigationRevision.current++;
-                workspace.clear();
-                workspace.remoteSearch?.retry();
-              }}
-            >
-              Suche erneut ausführen
-            </button>
-          </p>
-        )}
-        {persistent?.error && (
-          <p role="alert">
-            {persistent.error} <button onClick={() => void persistent.reload()}>Neu laden</button>
-          </p>
-        )}
-        {movedCount > 0 && (
-          <div className={styles.undoStatus}>
-            <span role="status">{workspace.message === moveNotice + '.' ? '' : moveNotice}</span>
-            <button
-              className={styles.undoButton}
-              type="button"
-              onClick={() => {
-                returnFocus.current = null;
-                fallbackFocus.current = selectedTopicId;
-                restoreFocus.current = true;
-                workspace.undoMove();
-              }}
-            >
-              Rückgängig
-            </button>
-          </div>
-        )}
-      </div>
-      <Content>
-        <section
-          aria-label="Dokumentübersicht"
-          onKeyDown={(event) => {
-            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
-              event.preventDefault();
-              workspace.all(true);
-            } else if (event.key === 'Escape') workspace.clear();
+      {trashOpen && persistent ? (
+        <TrashPanel
+          api={persistent.searchSource.api}
+          scope={persistent.trashScope}
+          onClose={() => {
+            if (!trashBusyRef.current) setTrashOpen(false);
           }}
-        >
-          <DocumentOverview
-            topics={topics}
-            onOpen={openDocument}
-            tags={tags}
-            onTags={(id) =>
-              openTags({
-                kind: 'picker',
-                ids: workspace.selected.includes(id) ? workspace.selected : [id],
-              })
-            }
-            workspace={workspace}
-            documentDrag={documentDrag}
-            selectedTopicId={selectedTopicId}
+          onChanged={persistent.reload}
+          onSessionChanged={persistent.searchSource.onSessionChanged}
+          onConfirmChange={setTrashConfirmation}
+          onBusyChange={(value) => {
+            trashBusyRef.current = value;
+            setTrashBusy(value);
+          }}
+        />
+      ) : (
+        <>
+          <Toolbar
+            searchActive={search.active}
+            queryActive={!!search.criteria.query.trim()}
+            sort={workspace.sort}
+            onSortChange={workspace.setSort}
+            zoom={workspace.zoom}
+            onZoomChange={workspace.setZoom}
             view={view}
+            onViewChange={setView}
+            title={
+              path.at(-1) ? topicDisplayName(path.at(-1)!, documentTopicIds) : 'Unbekanntes Thema'
+            }
+            ancestors={path
+              .slice(0, -1)
+              .map((topic) => ({ ...topic, name: topicDisplayName(topic, documentTopicIds) }))}
             onNavigate={navigate}
           />
-        </section>
-      </Content>
+          {search.active && (
+            <div className={styles.searchResults}>
+              {workspace.remoteSearch ? (
+                <>
+                  <strong role="status">
+                    {workspace.remoteSearch.loading
+                      ? 'Suche läuft …'
+                      : workspace.remoteSearch.error
+                        ? 'Suche fehlgeschlagen'
+                        : `${workspace.visible.length} Treffer auf Seite ${workspace.remoteSearch.pageNumber}`}
+                  </strong>
+                  <button
+                    type="button"
+                    aria-label="Vorherige Trefferseite"
+                    disabled={!workspace.remoteSearch.hasPrevious || workspace.remoteSearch.loading}
+                    onClick={() => {
+                      navigationRevision.current++;
+                      workspace.clear();
+                      workspace.remoteSearch?.previous();
+                    }}
+                  >
+                    Zurück
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Nächste Trefferseite"
+                    disabled={!workspace.remoteSearch.hasNext || workspace.remoteSearch.loading}
+                    onClick={() => {
+                      navigationRevision.current++;
+                      workspace.clear();
+                      workspace.remoteSearch?.next();
+                    }}
+                  >
+                    Weiter
+                  </button>
+                </>
+              ) : (
+                <strong>{workspace.visible.length} Treffer</strong>
+              )}
+              <button onClick={() => changeSearch({ ...emptySearch, mode: search.criteria.mode })}>
+                Suche beenden
+              </button>
+            </div>
+          )}
+          <SelectionBar
+            count={workspace.selected.length}
+            download={(() => {
+              const doc = documents.find((item) => item.id === workspace.selected[0]);
+              return workspace.selected.length === 1 && doc?.demoUrl && doc.fileName
+                ? { url: doc.demoUrl, fileName: doc.fileName }
+                : undefined;
+            })()}
+            hasDocuments={workspace.visible.length > 0}
+            onAll={() => workspace.all(true)}
+            onClear={() => {
+              returnFocus.current = null;
+              fallbackFocus.current = selectedTopicId;
+              restoreFocus.current = true;
+              workspace.clear();
+            }}
+            onOpen={() => {
+              if (workspace.selected.length === 1) openDocument(workspace.selected[0]);
+            }}
+            onTags={() => openTags({ kind: 'picker', ids: workspace.selected })}
+            onMove={() => openDialog({ kind: 'documents', ids: workspace.selected })}
+            onTrash={
+              persistent && !persistent.busy
+                ? () =>
+                    moveToTrash(
+                      workspace.visible
+                        .filter((doc) => workspace.selected.includes(doc.id))
+                        .map(({ id, etag }) => ({ id, etag })),
+                    )
+                : undefined
+            }
+          />
+          <div className={styles.statusBar}>
+            <span role="status" aria-label="Statusmeldung" className={styles.notice}>
+              {workspace.message}
+            </span>
+            {workspace.remoteSearch?.error && (
+              <p role="alert">
+                {workspace.remoteSearch.error}{' '}
+                <button
+                  onClick={() => {
+                    navigationRevision.current++;
+                    workspace.clear();
+                    workspace.remoteSearch?.retry();
+                  }}
+                >
+                  Suche erneut ausführen
+                </button>
+              </p>
+            )}
+            {persistent?.error && (
+              <p role="alert">
+                {persistent.error}{' '}
+                <button onClick={() => void persistent.reload()}>Neu laden</button>
+              </p>
+            )}
+            {movedCount > 0 && (
+              <div className={styles.undoStatus}>
+                <span role="status">
+                  {workspace.message === moveNotice + '.' ? '' : moveNotice}
+                </span>
+                <button
+                  className={styles.undoButton}
+                  type="button"
+                  onClick={() => {
+                    returnFocus.current = null;
+                    fallbackFocus.current = selectedTopicId;
+                    restoreFocus.current = true;
+                    workspace.undoMove();
+                  }}
+                >
+                  Rückgängig
+                </button>
+              </div>
+            )}
+          </div>
+          <Content>
+            <section
+              aria-label="Dokumentübersicht"
+              onKeyDown={(event) => {
+                if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+                  event.preventDefault();
+                  workspace.all(true);
+                } else if (event.key === 'Escape') workspace.clear();
+              }}
+            >
+              <DocumentOverview
+                topics={topics}
+                onOpen={openDocument}
+                tags={tags}
+                onTags={(id) =>
+                  openTags({
+                    kind: 'picker',
+                    ids: workspace.selected.includes(id) ? workspace.selected : [id],
+                  })
+                }
+                workspace={workspace}
+                documentDrag={documentDrag}
+                selectedTopicId={selectedTopicId}
+                view={view}
+                onNavigate={navigate}
+              />
+            </section>
+          </Content>
+        </>
+      )}
     </AppShell>
   );
 }

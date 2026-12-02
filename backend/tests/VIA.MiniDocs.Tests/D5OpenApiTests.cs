@@ -66,6 +66,15 @@ public sealed class D5OpenApiTests
     Assert.Contains(candidate.GetProperty("required").EnumerateArray(), v => v.GetString() == "requestId");
     Assert.True(candidate.GetProperty("properties").TryGetProperty("requestId", out _));
     var trash = paths.GetProperty("/api/v1/trash").GetProperty("get").GetProperty("parameters");
+    var trashStatus = paths.GetProperty("/api/v1/trash/{id}/delete-status").GetProperty("get")
+        .GetProperty("responses");
+    Assert.True(trashStatus.TryGetProperty("404", out _));
+    var trashStatusSchema = Resolve(schema, trashStatus.GetProperty("200").GetProperty("content")
+        .GetProperty("application/json").GetProperty("schema"));
+    Assert.Contains(trashStatusSchema.GetProperty("required").EnumerateArray(), v => v.GetString() == "state");
+    Assert.Contains(trashStatusSchema.GetProperty("required").EnumerateArray(), v => v.GetString() == "operationId");
+    Assert.Contains(trashStatusSchema.GetProperty("properties").GetProperty("state").GetProperty("enum").EnumerateArray(),
+        v => v.ValueKind == JsonValueKind.Null);
     foreach (var name in new[] { "cursor", "limit" })
       Assert.Contains(trash.EnumerateArray(), p => p.GetProperty("name").GetString() == name &&
           p.GetProperty("in").GetString() == "query");

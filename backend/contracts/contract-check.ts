@@ -1,4 +1,8 @@
 import type { components, paths } from './fixture.generated.js';
+const trashDeleteStatus: components['schemas']['TrashDeleteStatus'] = { state: 'delete_unknown', operationId: null };
+// @ts-expect-error only documented delete states are allowed
+const invalidTrashDeleteStatus: components['schemas']['TrashDeleteStatus'] = { state: 'completed', operationId: null };
+void [trashDeleteStatus, invalidTrashDeleteStatus];
 const valid: components['schemas']['ContractFixture'] = { note: null, state: 'Ready' };
 // @ts-expect-error unknown enum values are forbidden
 const invalid: components['schemas']['ContractFixture'] = { note: null, state: 'Other' };

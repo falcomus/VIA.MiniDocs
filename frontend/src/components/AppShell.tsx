@@ -27,11 +27,13 @@ export function AppShell({
   onTranscriptImport,
   showPrototype,
   accountActions,
+  nestedModalOpen,
 }: {
   readonly onImport?: (files: FileList) => void;
   readonly onTranscriptImport?: () => void;
   readonly showPrototype?: boolean;
   readonly accountActions?: ReactNode;
+  readonly nestedModalOpen?: boolean;
   readonly tags: readonly TagDefinition[];
   readonly onManageTags: () => void;
   readonly openingMode: OpeningMode;
@@ -44,7 +46,7 @@ export function AppShell({
 }) {
   return (
     <div className={styles.app}>
-      <div className={styles.shell} inert={!!modal}>
+      <div className={styles.shell} inert={!!modal || nestedModalOpen}>
         <Header
           search={search}
           onSearchChange={onSearchChange}

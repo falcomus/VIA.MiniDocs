@@ -15,6 +15,82 @@ namespace VIA.MiniDocs.Tests;
 public sealed partial class SessionHostTests
 {
   [Fact]
+  public async Task TrashDeleteStatusReadsLeaseWithoutMutatingOperation()
+  {
+    await using var database = await CreateDatabaseAsync();
+    var password = Guid.NewGuid().ToString("N");
+    var workspace = Guid.NewGuid();
+    await CreateUserAsync(database, "trash-status", password, activeWorkspace: workspace);
+    await CreateUserAsync(database, "trash-status-foreign", password, activeWorkspace: Guid.NewGuid());
+    var document = await InsertMetadataDocumentAsync(database, workspace, "Status");
+    await using var runtime = fixture.CreateRuntimePeer(database);
+    using var keys = new SessionKeyRingFixture();
+    using var host = CreateHost(runtime, keys);
+    using var client = TestClient(host);
+    using var foreignClient = TestClient(host);
+    var actor = await MetadataLogin(client, "trash-status", password);
+    var foreign = await MetadataLogin(foreignClient, "trash-status-foreign", password);
+    var initial = await MetadataRead(actor, $"/documents/{document}");
+    using var trash = await actor.Send(HttpMethod.Post, $"/documents/{document}/trash", etag: initial.Etag);
+    Assert.Equal(HttpStatusCode.OK, trash.StatusCode);
+    var operation = Guid.NewGuid();
+    await using (var transaction = await database.Database.BeginTransactionAsync())
+    {
+      Assert.NotNull(await TrashPersistence.TryBeginPurgeAsync(database, workspace, document, 2,
+          operation, Guid.NewGuid(), TimeSpan.FromMinutes(1)));
+      await transaction.CommitAsync();
+    }
+    var before = await database.FileOperations.ObserveAllWorkspaces().AsNoTracking()
+        .SingleAsync(o => o.Id == operation);
+    using (var denied = await foreign.Send(HttpMethod.Get, $"/trash/{document}/delete-status"))
+      Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+    using (var response = await actor.Send(HttpMethod.Get, $"/trash/{document}/delete-status"))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+      var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+      Assert.Equal("delete_in_flight", body.GetProperty("state").GetString());
+      Assert.Equal(operation, body.GetProperty("operationId").GetGuid());
+      Assert.Equal(2, body.EnumerateObject().Count());
+    }
+    await database.Database.ExecuteSqlInterpolatedAsync($"""
+        UPDATE minidocs.file_operations SET lease_until = clock_timestamp() - interval '1 second' WHERE id = {operation}
+        """);
+    var expired = await database.FileOperations.ObserveAllWorkspaces().AsNoTracking().SingleAsync(o => o.Id == operation);
+    using (var response = await actor.Send(HttpMethod.Get, $"/trash/{document}/delete-status"))
+    {
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+      var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+      Assert.Equal("delete_unknown", body.GetProperty("state").GetString());
+      Assert.Equal(operation, body.GetProperty("operationId").GetGuid());
+    }
+    var after = await database.FileOperations.ObserveAllWorkspaces().AsNoTracking().SingleAsync(o => o.Id == operation);
+    Assert.Equal(before.Version, expired.Version);
+    Assert.Equal(expired.Version, after.Version);
+    Assert.Equal(expired.State, after.State);
+    Assert.Equal(expired.LeaseUntil, after.LeaseUntil);
+    await database.Database.ExecuteSqlInterpolatedAsync($"""
+        UPDATE minidocs.file_operations SET state = 'delete_unknown', lease_owner = NULL, lease_until = NULL WHERE id = {operation}
+        """);
+    using (var unknown = await actor.Send(HttpMethod.Get, $"/trash/{document}/delete-status"))
+    {
+      Assert.Equal(HttpStatusCode.OK, unknown.StatusCode);
+      var unknownBody = await unknown.Content.ReadFromJsonAsync<JsonElement>();
+      Assert.Equal("delete_unknown", unknownBody.GetProperty("state").GetString());
+      Assert.Equal(operation, unknownBody.GetProperty("operationId").GetGuid());
+    }
+    // Deliberately create a corrupt fixture only in this isolated test database.
+    await database.Database.ExecuteSqlInterpolatedAsync($"""
+        ALTER TABLE minidocs.file_operations DISABLE TRIGGER USER;
+        DELETE FROM minidocs.file_operations WHERE id = {operation};
+        ALTER TABLE minidocs.file_operations ENABLE TRIGGER USER;
+        """);
+    using var missingOperation = await actor.Send(HttpMethod.Get, $"/trash/{document}/delete-status");
+    Assert.Equal(HttpStatusCode.OK, missingOperation.StatusCode);
+    var missingBody = await missingOperation.Content.ReadFromJsonAsync<JsonElement>();
+    Assert.Equal("delete_unknown", missingBody.GetProperty("state").GetString());
+    Assert.Equal(JsonValueKind.Null, missingBody.GetProperty("operationId").ValueKind);
+  }
+  [Fact]
   public async Task AllD5RoutesRejectAnonymousAndAdminOnlyAccountsWithoutRemoteCalls()
   {
     await using var database = await CreateDatabaseAsync();
@@ -152,6 +228,19 @@ public sealed partial class SessionHostTests
       Assert.Equal(HttpStatusCode.OK, trash.StatusCode);
     using (var hidden = await actor.Send(HttpMethod.Get, $"/documents/{first}"))
       Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+    using (var status = await actor.Send(HttpMethod.Get, $"/trash/{first}/delete-status"))
+    {
+      Assert.Equal(HttpStatusCode.OK, status.StatusCode);
+      var body = await status.Content.ReadFromJsonAsync<JsonElement>();
+      Assert.Equal(JsonValueKind.Null, body.GetProperty("state").ValueKind);
+      Assert.Equal(JsonValueKind.Null, body.GetProperty("operationId").ValueKind);
+    }
+    using (var foreignStatus = await other.Send(HttpMethod.Get, $"/trash/{first}/delete-status"))
+      Assert.Equal(HttpStatusCode.NotFound, foreignStatus.StatusCode);
+    using (var unknownStatus = await actor.Send(HttpMethod.Get, $"/trash/{Guid.NewGuid()}/delete-status"))
+      Assert.Equal(HttpStatusCode.NotFound, unknownStatus.StatusCode);
+    using (var activeStatus = await actor.Send(HttpMethod.Get, $"/trash/{second}/delete-status"))
+      Assert.Equal(HttpStatusCode.NotFound, activeStatus.StatusCode);
     using var ownTrash = await actor.Send(HttpMethod.Get, "/trash");
     var page = await ownTrash.Content.ReadFromJsonAsync<JsonElement>();
     var item = Assert.Single(page.GetProperty("items").EnumerateArray());

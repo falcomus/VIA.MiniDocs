@@ -16,6 +16,7 @@ internal sealed record LocalFileOperation(Guid Id, string Kind, string State, Da
 internal sealed record CompletedDeleteOperation(Guid Id, string Kind, string State, DateTime CompletedAt);
 internal sealed record PreviewPending(string State);
 internal sealed record UploadRecoveryCandidate(Guid? RequestId);
+internal sealed record TrashDeleteStatus(string? State, Guid? OperationId);
 internal sealed record UploadRequestStatus(Guid RequestId, LocalFileOperation? Operation,
     Guid? DocumentId, string State);
 
@@ -32,6 +33,8 @@ internal static partial class WorkspaceMetadataHttp
     routes.MapPost("/documents/{id:guid}/trash", TrashDocument)
         .WithMetadata(new ValidateSessionAntiforgery()).D6Versioned().Produces<DocumentItem>();
     routes.MapGet("/trash", ListTrash).Produces<Page<DocumentItem>>();
+    routes.MapGet("/trash/{id:guid}/delete-status", GetTrashDeleteStatus)
+        .Produces<TrashDeleteStatus>().ProducesProblem(404);
     routes.MapPost("/trash/{id:guid}/restore", RestoreDocument)
         .WithMetadata(new ValidateSessionAntiforgery()).D6Versioned().Produces<DocumentItem>();
     routes.MapDelete("/trash/{id:guid}", PurgeDocument)
@@ -101,6 +104,34 @@ internal static partial class WorkspaceMetadataHttp
         .ToListAsync(ct);
     var next = rows.Count > limit ? cursor.Create(workspace, list, limit, rows[limit - 1].Row.Id) : null;
     return Results.Ok(new Page<DocumentItem>(rows.Take(limit).Select(TrashItem).ToArray(), next));
+  }
+
+  private static async Task<IResult> GetTrashDeleteStatus(Guid id, HttpContext ctx,
+      MiniDocsDbContext db, CancellationToken ct)
+  {
+    var workspace = db.AuthorizedWorkspaceId!.Value;
+    // A single statement reads the document, active operation and database time in one snapshot.
+    var row = await db.Documents.AsNoTracking()
+        .Where(d => d.WorkspaceId == workspace && d.Id == id && d.DeletedAt != null)
+        .Select(d => new
+        {
+          d.Availability,
+          Operation = db.FileOperations.AsNoTracking()
+              .Where(o => o.WorkspaceId == workspace && o.DocumentId == d.Id &&
+                  (o.State == FileOperationState.Prepared || o.State == FileOperationState.InFlight ||
+                   o.State == FileOperationState.RemoteKnown || o.State == FileOperationState.Unknown ||
+                   o.State == FileOperationState.DeleteInFlight || o.State == FileOperationState.DeleteUnknown))
+              .Select(o => new { o.Id, o.Kind, o.State, LeaseValid = o.LeaseUntil > DateTime.UtcNow })
+              .FirstOrDefault()
+        }).SingleOrDefaultAsync(ct);
+    if (row is null) return Missing(ctx);
+    if (row.Availability != DocumentAvailability.DeletePending)
+      return Results.Ok(new TrashDeleteStatus(null, null));
+    var op = row.Operation;
+    var isDelete = op?.Kind == FileOperationKind.Delete;
+    var state = isDelete && op!.State == FileOperationState.DeleteInFlight && op.LeaseValid
+        ? "delete_in_flight" : "delete_unknown";
+    return Results.Ok(new TrashDeleteStatus(state, isDelete ? op!.Id : null));
   }
 
   private static async Task<IResult> PurgeDocument(Guid id, HttpContext ctx,

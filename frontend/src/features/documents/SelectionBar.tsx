@@ -9,6 +9,7 @@ export function SelectionBar({
   onTags,
   onOpen,
   download,
+  onTrash,
 }: {
   readonly count: number;
   readonly hasDocuments: boolean;
@@ -18,6 +19,7 @@ export function SelectionBar({
   readonly onTags: () => void;
   readonly onOpen: () => void;
   readonly download?: { readonly url: string; readonly fileName: string };
+  readonly onTrash?: () => void;
 }) {
   return (
     <div
@@ -41,6 +43,7 @@ export function SelectionBar({
           <button onClick={onMove}>
             <Icon name="move" /> Verschieben nach …
           </button>
+          {onTrash && <button onClick={onTrash}>In den Papierkorb</button>}
           {count === 1 && download ? (
             <a href={download.url} download={download.fileName}>
               <Icon name="download" /> Herunterladen

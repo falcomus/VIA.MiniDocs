@@ -174,12 +174,21 @@ Aktuelle Aufgaben und offene Abnahmen; frühere Detailnachweise stehen im [Ticke
 - **Abgrenzung:** Keine M6-/M7-Funktionen oder weitere Theme-Bibliothek; Q9 bleibt geplant.
 
 ### Q9 – Papierkorb und Wiederherstellung planen
-- **Status:** geplant.
+- **Status:** Fachvertrag in ADR-018 freigegeben; Oberfläche unter AP01 lokal umgesetzt und funktional abgenommen. Git-Abschluss und übergreifende Nachweise siehe AP01.
 - **Ziel / Umfang:** Papierkorb und Wiederherstellung gemäß KU-Entscheidung vorsehen; Umfang, Aufbewahrung und Zusammenspiel mit der Themenlöschung fachlich klären.
 - **Ausgeschlossen:** Implementierung in M5-B.
 - **Abhängigkeiten:** abgestimmte Löschregeln und spätere Persistenzentscheidung.
 - **Akzeptanz / Tests:** erst nach Festlegung von Lebenszyklus und Zuständigkeiten konkretisieren.
-- **Risiko:** Wiederherstellbarkeit ist derzeit nicht implementiert.
+- **Risiko:** Übergreifende KU-/Accessibility- und reale Betriebsabnahme bleiben unter AP08/AP10 offen.
+
+### AP01 – Papierkorb und Wiederherstellung
+- **Status:** lokal implementiert auf `codex/ap01-trash`; unabhängiges statisches Review und manuelle Funktionsabnahme bestanden. Git-Abschluss offen. Screenreader-Bedienung bestätigt; vollständige Umgebungsdokumentation offen.
+- **Umfang:** Die Oberfläche verwendet die bestehenden D5-Einzeloperationen mit ETags; Mehrfachaktionen melden Teilergebnisse. Endgültige Löschungen benötigen eine Bestätigung und eine vor Versand tablokal gespeicherte, Workspace-gebundene Request-ID. Unklare Löschungen werden nicht automatisch wiederholt; ein Status-404 ist kein Nichtversandnachweis. Einzel- und Mehrfach-Drag-and-drop in den Papierkorb nutzt die bestehende Drag-Session und erfasste ETags; ausschließlich logische Löschung, Auswahlgrenze 100, ungültige Drops abgewiesen. Laufende Mutationen sperren die Navigation; der Datenabgleich berücksichtigt konkurrierende Aktionen und Sitzungswechsel. Aktionsverfügbarkeit und Statusanzeige berücksichtigen gesperrte Dokumente.
+- **Nachweise (Codex, 02.12.2026):** `npm run check` Exit 0 mit 390 Vitest-Tests einschließlich Formatierung, Typecheck, ESLint, Stylelint und Build; funktionale Playwright-Suite Exit 0 mit 13 Tests einschließlich Papierkorb, Mehrfach-Drag, Themen-Drag und simuliertem Verlust des tablokalen Kontexts. Zuvor betroffene PostgreSQL-/HTTP-/OpenAPI-Tests Exit 0 mit 11 Tests sowie zwei ergänzende Transport-Nachweise Exit 0; OpenAPI-Abgleich, Contract-Typecheck und negativer Drift-Test Exit 0. Anschließende Korrekturen betrafen nur das Frontend und Browsertests; Backend-/Vertragsprüfungen wurden nicht redundant wiederholt. Ein früherer Browserlauf scheiterte am Login-Ratenlimit der geteilten Testidentität; eine eigene Testidentität beseitigte den Testkonflikt ohne Änderung des Limits. `git diff --check` Exit 0 für versionierte Änderungen; neue Dateien bei Git-Abschluss mitprüfen.
+- **Unabhängige Prüfung:** statisches Review der initialen Änderung und der gezielten Korrekturen R01–R04; keine weiteren Befunde gemeldet. Keine eigenständigen Laufzeittests des Reviewers.
+- **Manuelle Abnahme (Projektverantwortlicher, 02.12.2026):** isolierter lokaler Browser-Testhost mit VIA.Docs-Testdouble, 16/16 Funktionsprüfungen (Papierkorb, Einzel-/Mehrfach-Restore, Metadatenerhalt, Bestätigungsdialog/Abbruch, endgültige Löschung, Reload, Dark Mode, Tastatur) sowie 4/4 Nachprüfungen (Einzel-/Mehrfach-Drop, Hervorhebung Light/Dark) bestätigt. Screenreader-Bedienung bestätigt, konkreter Browser nicht eindeutig dokumentiert; keine vollständig dokumentierte Screenreader-Umgebung behauptet.
+- **Statusvertrag:** `GET /trash/{id}/delete-status` liest ausschließlich den autorisierten Workspace. `delete_in_flight` setzt eine gültige Lease voraus; abgelaufene, fehlende oder widersprüchliche Daten bleiben `delete_unknown`. Die Route verändert keine Daten und löst keine externen Aufrufe aus. Status-404 ist kein Löschbeweis. Die requestgebundene Statusroute bleibt bestehen; keine automatische DELETE-Wiederholung.
+- **Offen:** Git-Abschluss; vollständiger KU-/Accessibility-Nachweis einschließlich dokumentierter Screenreader-Umgebung im übergreifenden AP08. Auswahl nach F5 und Eingabeverlust bei Browser-Tab-Wechsel werden als eigenständige Befunde in AP03 bearbeitet. Reale VIA.Docs-Löschnachweise bleiben gesondertes Gate AP10; keine Aussage über physische Vernichtung aus einem API-Status ableiten. Bekannte Key-Ring- und Provisionierungswarnungen bleiben AP05/AP06 zugeordnet.
 
 ### M8 – Visueller und funktionaler Gesamtvergleich
 - **Status:** geplant; enthält ausdrücklich die offenen visuellen Abnahmen von M1 und M2.

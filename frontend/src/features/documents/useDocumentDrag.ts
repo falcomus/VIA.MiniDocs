@@ -15,10 +15,27 @@ export function useDocumentDrag(
   const session = useRef<readonly string[] | null>(null);
   const versions = useRef<ReadonlyMap<string, string>>(new Map());
   const [target, setTarget] = useState<string | null>(null);
+  const [trashTarget, setTrashTarget] = useState(false);
+  const canDropTrash = (transfer: DataTransfer, enabled: boolean) => {
+    const ids = session.current;
+    const types = Array.from(transfer.types ?? []);
+    return (
+      enabled &&
+      !!ids?.length &&
+      ids.length <= 100 &&
+      types.includes(mime) &&
+      !types.includes('Files') &&
+      !types.includes('application/x-minidoc-topic') &&
+      ids.every(
+        (id) => workspace.visible.some((doc) => doc.id === id) && !!versions.current.get(id),
+      )
+    );
+  };
   useEffect(() => {
     const clear = () => {
       session.current = null;
       setTarget(null);
+      setTrashTarget(false);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') clear();
@@ -40,6 +57,7 @@ export function useDocumentDrag(
   }, []);
   return {
     target,
+    trashTarget,
     start(id: string, transfer: DataTransfer) {
       cancelTopicDrag();
       const ids = workspace.selected.includes(id) ? workspace.selected : [id];
@@ -52,6 +70,7 @@ export function useDocumentDrag(
           .map((doc) => [doc.id, doc.etag ?? '']),
       );
       setTarget(null);
+      setTrashTarget(false);
       transfer.setData(mime, JSON.stringify(ids));
       transfer.effectAllowed = 'move';
     },
@@ -59,10 +78,42 @@ export function useDocumentDrag(
       return session.current !== null || Array.from(transfer.types ?? []).includes(mime);
     },
     over(id: string) {
+      setTrashTarget(false);
       const valid =
         !!session.current && canMoveDocuments(workspace.documents, topics, session.current, id);
       setTarget(valid ? id : null);
       return valid;
+    },
+    overTrash(transfer: DataTransfer, enabled: boolean) {
+      const valid = canDropTrash(transfer, enabled);
+      setTarget(null);
+      setTrashTarget(valid);
+      return valid;
+    },
+    leaveTrash(event: DragEvent<HTMLElement>) {
+      if (
+        !(event.relatedTarget instanceof Node) ||
+        !event.currentTarget.contains(event.relatedTarget)
+      )
+        setTrashTarget(false);
+    },
+    dropTrash(
+      transfer: DataTransfer,
+      enabled: boolean,
+      move: (items: { id: string; etag: string }[]) => void,
+    ) {
+      const ids = session.current;
+      const valid =
+        canDropTrash(transfer, enabled) &&
+        ids !== null &&
+        transfer.getData(mime) === JSON.stringify(ids) &&
+        !transfer.getData('application/x-minidoc-topic');
+      session.current = null;
+      setTarget(null);
+      setTrashTarget(false);
+      if (!valid || !ids) return false;
+      move(ids.map((id) => ({ id, etag: versions.current.get(id)! })));
+      return true;
     },
     leave(id: string, event: DragEvent<HTMLElement>) {
       if (
@@ -75,6 +126,7 @@ export function useDocumentDrag(
       const ids = session.current;
       session.current = null;
       setTarget(null);
+      setTrashTarget(false);
       if (
         !ids ||
         transfer.getData(mime) !== JSON.stringify(ids) ||

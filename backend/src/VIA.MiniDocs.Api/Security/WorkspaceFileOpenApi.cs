@@ -14,6 +14,12 @@ internal static class WorkspaceFileOpenApi
     if (path == "api/v1/upload-requests/recovery" && method == "GET")
       ((OpenApiResponse)operation.Responses!["200"]).Description =
           "One unresolved upload request ID in the authorized workspace, or null. Read-only discovery; use the request status route to recover.";
+    if (path == "api/v1/trash/{id:guid}/delete-status" && method == "GET")
+    {
+      var response = (OpenApiResponse)operation.Responses!["200"];
+      response.Headers?.Remove("ETag");
+      response.Description = "Read-only delete status for a trashed document. Missing or expired authority is unknown. A 404 is not a deletion confirmation.";
+    }
     if ((path is "api/v1/operations/{id:guid}" or "api/v1/trash/{id:guid}/operations/{requestId:guid}") && method == "GET")
       ((OpenApiResponse)operation.Responses!["200"]).Headers?.Remove("ETag");
     if (path == "api/v1/trash" && method == "GET")
@@ -76,7 +82,14 @@ internal static class WorkspaceFileOpenApi
   internal static void ConfigureSchema(OpenApiSchema schema, Type dto)
   {
     if (schema.Properties is not { } properties) return;
-    if (dto == typeof(LocalFileOperation))
+    if (dto == typeof(TrashDeleteStatus))
+    {
+      properties["state"] = new OpenApiSchema { Type = JsonSchemaType.String | JsonSchemaType.Null,
+          Enum = ["delete_in_flight", "delete_unknown", null!] };
+      properties["operationId"] = new OpenApiSchema { Type = JsonSchemaType.String | JsonSchemaType.Null, Format = "uuid" };
+      schema.Required = new HashSet<string> { "state", "operationId" };
+    }
+    else if (dto == typeof(LocalFileOperation))
     {
       properties["kind"] = new OpenApiSchema { Type = JsonSchemaType.String, Enum = ["upload", "delete"] };
       properties["state"] = new OpenApiSchema { Type = JsonSchemaType.String,

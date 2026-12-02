@@ -90,6 +90,20 @@ public sealed partial class SessionHostTests
     await D5OpenApiTests.AssertOperationStatusMatchesContractAsync(statusBody);
     if (!confirmed)
     {
+      var beforeRead = await database.FileOperations.ObserveAllWorkspaces().AsNoTracking()
+          .SingleAsync(op => op.WorkspaceId == workspace && op.DocumentId == document);
+      using (var readOnly = await actor.Send(HttpMethod.Get, $"/trash/{document}/delete-status"))
+      {
+        Assert.Equal(HttpStatusCode.OK, readOnly.StatusCode);
+        var state = await readOnly.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("delete_unknown", state.GetProperty("state").GetString());
+        Assert.Equal(beforeRead.Id, state.GetProperty("operationId").GetGuid());
+      }
+      var afterRead = await database.FileOperations.ObserveAllWorkspaces().AsNoTracking()
+          .SingleAsync(op => op.Id == beforeRead.Id);
+      Assert.Equal(beforeRead.Version, afterRead.Version);
+      Assert.Equal(beforeRead.UpdatedAt, afterRead.UpdatedAt);
+      Assert.Equal(1, transport.DeleteCalls);
       using var retry = await SendPurge(actor, document, trashEtag, Guid.NewGuid());
       Assert.NotEqual(HttpStatusCode.Accepted, retry.StatusCode);
       Assert.Equal(1, transport.DeleteCalls);

@@ -69,6 +69,23 @@ function setup() {
   };
 }
 
+it('verschiebt eine Mehrfachauswahl mit den jeweiligen ETags einzeln in den Papierkorb', async () => {
+  const test = setup();
+  await waitFor(() => expect(test.result.current.ready).toBe(true));
+  await act(async () => {
+    expect(
+      await test.result.current.trashDocuments([
+        { id: 'first', etag: '"1"' },
+        { id: 'second', etag: '"2"' },
+      ]),
+    ).toEqual({ changed: 2, failed: [] });
+  });
+  expect(test.writes).toEqual([
+    { path: '/api/v1/documents/first/trash', method: 'POST', etag: '"1"' },
+    { path: '/api/v1/documents/second/trash', method: 'POST', etag: '"2"' },
+  ]);
+});
+
 it('verwendet die Server-Tag-ID und die ursprünglichen ETags und meldet Teilfehler ohne Wiederholung', async () => {
   const test = setup();
   await waitFor(() => expect(test.result.current.ready).toBe(true));

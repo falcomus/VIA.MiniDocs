@@ -4,6 +4,123 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import type { components } from '../../backend/contracts/fixture.generated';
 
+test('zieht mehrere persistent ausgewählte Dokumente in den Papierkorb', async ({ page }) => {
+  const origin = process.env.MINIDOCS_E2E_ORIGIN!;
+  await page.goto(origin);
+  await loginWorkspace(page, origin, 'browser-ap01');
+  const pdf = await readFile(resolve('../demo-data/ui-demo-30/30_Archivhandbuch_Wellenhain.pdf'));
+  await page.getByLabel('PDF-Dateien hochladen').setInputFiles([
+    { name: 'AP01-Drag-A.pdf', mimeType: 'application/pdf', buffer: pdf },
+    { name: 'AP01-Drag-B.pdf', mimeType: 'application/pdf', buffer: pdf },
+  ]);
+  const first = page.locator('[data-document-id]').filter({ hasText: 'AP01-Drag-A' });
+  const second = page.locator('[data-document-id]').filter({ hasText: 'AP01-Drag-B' });
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  const firstId = await first.getAttribute('data-document-id');
+  const secondId = await second.getAttribute('data-document-id');
+  await first.getByRole('checkbox').check();
+  await second.getByRole('checkbox').check();
+  const firstTrash = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().endsWith(`/documents/${firstId}/trash`),
+  );
+  const secondTrash = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().endsWith(`/documents/${secondId}/trash`),
+  );
+  await first.dragTo(page.getByRole('button', { name: 'Papierkorb', exact: true }));
+  expect((await firstTrash).status()).toBe(200);
+  expect((await secondTrash).status()).toBe(200);
+  await expect(first).toHaveCount(0);
+  await expect(second).toHaveCount(0);
+  await page.getByRole('button', { name: 'Papierkorb', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: /AP01-Drag-A/ })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /AP01-Drag-B/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Alle auswählen' }).click();
+  await page.getByRole('button', { name: 'Wiederherstellen' }).click();
+  await expect(page.getByText('Der Papierkorb ist leer.')).toBeVisible();
+});
+
+test('Papierkorb: Wiederherstellen und bestätigtes endgültiges Löschen', async ({ page }) => {
+  const origin = process.env.MINIDOCS_E2E_ORIGIN!;
+  await page.goto(origin);
+  await loginWorkspace(page, origin, 'browser-ap01');
+  const upload = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().endsWith('/api/v1/documents/uploads'),
+  );
+  await page.getByLabel('PDF-Dateien hochladen').setInputFiles({
+    name: 'AP01-Papierkorb.pdf',
+    mimeType: 'application/pdf',
+    buffer: await readFile(resolve('../demo-data/ui-demo-30/30_Archivhandbuch_Wellenhain.pdf')),
+  });
+  const response = await upload;
+  expect(response.status()).toBe(201);
+  const { document } = (await response.json()) as components['schemas']['DocumentItem'];
+  const card = page.locator(`[data-document-id="${document.id}"]`);
+  await expect(card).toBeVisible();
+  await card.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'In den Papierkorb' }).click();
+  await expect(card).toHaveCount(0);
+  // Simulate an existing server-side purge in a fresh tab without client correlation.
+  await page.route('**/api/v1/trash', async (route) => {
+    const response = await route.fetch();
+    const data = (await response.json()) as {
+      items: { document: { id: string; availability: string } }[];
+    };
+    for (const entry of data.items)
+      if (entry.document.id === document.id) entry.document.availability = 'delete_pending';
+    await route.fulfill({ response, json: data });
+  });
+  await page.route(`**/api/v1/trash/${document.id}/delete-status`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: { state: 'delete_in_flight', operationId: document.id },
+    });
+  });
+  await page.evaluate(() => sessionStorage.removeItem('minidocs-delete-recovery-v1'));
+  await page.getByRole('button', { name: 'Papierkorb', exact: true }).click();
+  await expect(page.getByText('Löschung läuft')).toBeVisible();
+  const secondTab = await page.context().newPage();
+  await secondTab.goto('about:blank');
+  await secondTab.bringToFront();
+  await page.bringToFront();
+  await expect(page.getByText('Löschung läuft')).toBeVisible();
+  await secondTab.close();
+  await page.unroute('**/api/v1/trash');
+  await page.unroute(`**/api/v1/trash/${document.id}/delete-status`);
+  await page.getByRole('button', { name: 'Zurück zu Dokumenten' }).click();
+  await page.getByRole('button', { name: 'Papierkorb', exact: true }).click();
+  await page.getByRole('checkbox', { name: /AP01-Papierkorb/ }).check();
+  await page.getByRole('button', { name: 'Wiederherstellen' }).click();
+  await expect(page.getByText('Der Papierkorb ist leer.')).toBeVisible();
+  await page.getByRole('button', { name: 'Zurück zu Dokumenten' }).click();
+  await expect(card).toBeVisible();
+  await card.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'In den Papierkorb' }).click();
+  await page.getByRole('button', { name: 'Papierkorb', exact: true }).click();
+  await page.getByRole('checkbox', { name: /AP01-Papierkorb/ }).check();
+  await page.getByRole('button', { name: 'Endgültig löschen' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Endgültig löschen?' });
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(page.getByRole('checkbox', { name: /AP01-Papierkorb/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Endgültig löschen' }).click();
+  const purge = page.waitForResponse(
+    (reply) =>
+      reply.request().method() === 'DELETE' && reply.url().endsWith(`/api/v1/trash/${document.id}`),
+  );
+  await page
+    .getByRole('dialog', { name: 'Endgültig löschen?' })
+    .getByRole('button', { name: 'Endgültig löschen' })
+    .click();
+  expect((await purge).status()).toBe(202);
+  await expect(page.getByRole('checkbox', { name: /AP01-Papierkorb/ })).toHaveCount(0);
+});
+
 test('persistenter PDF-Import, Viewer und Reload verwenden dieselbe Datei', async ({ page }) => {
   const origin = process.env.MINIDOCS_E2E_ORIGIN!;
   await page.goto(origin);

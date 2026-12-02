@@ -227,6 +227,40 @@ export function usePersistentWorkspace(
   return {
     ready: snapshot !== null,
     searchSource,
+    trashScope: JSON.stringify([userId, workspaceId]),
+    trashDocuments: (items: readonly { id: string; etag?: string }[]) =>
+      run(async (signal) => {
+        if (!items.length || items.length > 100) throw new Error('Ungültige Auswahlgröße.');
+        if (items.some((item) => !item.etag)) throw new ApiError(428, 'version_required');
+        let changed = 0;
+        const trashed = new Set<string>();
+        const failed: string[] = [];
+        for (const item of items) {
+          signal.throwIfAborted();
+          try {
+            await api.request(
+              `/api/v1/documents/${encodeURIComponent(item.id)}/trash`,
+              'POST',
+              undefined,
+              { 'If-Match': item.etag! },
+              signal,
+            );
+            changed++;
+            trashed.add(item.id);
+          } catch (failure) {
+            if (signal.aborted) throw failure;
+            if (failure instanceof ApiError && (failure.status === 401 || failure.status === 403))
+              throw failure;
+            failed.push(item.id);
+          }
+        }
+        if (changed)
+          setUndo((previous) => {
+            const remaining = previous?.filter((entry) => !trashed.has(entry.id));
+            return remaining?.length ? remaining : null;
+          });
+        return { changed, failed };
+      }),
     transcriptChanged: () => {
       const signal = current.current?.signal;
       if (signal && !signal.aborted) void refreshAfterRecovery(signal);
@@ -313,7 +347,11 @@ export function usePersistentWorkspace(
     undo: undo ? new Map(undo.map(({ id, targetTopicId }) => [id, targetTopicId])) : null,
     reload: async () => {
       const signal = current.current?.signal;
-      if (!signal || inFlight.current) return;
+      if (!signal) return;
+      if (inFlight.current) {
+        needsReload.current = true;
+        return;
+      }
       await load(signal);
       await reconcileStored(signal);
     },

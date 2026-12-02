@@ -92,6 +92,7 @@ public sealed partial class SessionHostTests
     await CreateUserAsync(db, "browser-d6", password, activeWorkspace: workspace);
     // D7 re-authenticates twice; keep its login budget and document state separate from D6.
     await CreateUserAsync(db, "browser-d7", password, activeWorkspace: Guid.NewGuid());
+    await CreateUserAsync(db, "browser-ap01", password, activeWorkspace: Guid.NewGuid());
     await InsertMetadataDocumentAsync(db, workspace, "Persistentes Testdokument");
     using var keys = new SessionKeyRingFixture();
     using var host = CreateHost(runtime, keys).WithWebHostBuilder(builder =>

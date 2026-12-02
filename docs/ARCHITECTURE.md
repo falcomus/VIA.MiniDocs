@@ -262,6 +262,7 @@ Restrisiken: Unklare Remote-Dateien benötigen eindeutige Belege oder manuelle K
 | GET `/api/v1/search` | Suchtext, Modus, Zeitraum, Tags, Thema, Cursor → Treffer/Seite/Score; M | 200/400; React-Semantik, Papierkorb ausgeschlossen; UUID-Tie-Breaker freigegeben. |
 | POST `/api/v1/documents/{id}/trash` | `If-Match` → Papierkorbstatus; M; **ADR-018 freigegeben** | 200/409/412/428; Original und Beziehungen erhalten. |
 | GET `/api/v1/trash` | Cursor → eigene Papierkorbdokumente; M; **vorläufig** | 200; keine fremden Daten. |
+| GET `/api/v1/trash/{id}/delete-status` | – → `{state:delete_in_flight\|delete_unknown\|null,operationId:uuid?}`; M | 200/404; ausschließlich lesend, ohne Recovery oder externen Aufruf. Abgelaufene Lease sowie fehlende oder widersprüchliche aktive Operationsdaten bei `delete_pending` ergeben `delete_unknown`. 404 ist kein Löschbeweis. |
 | POST `/api/v1/trash/{id}/restore` | `If-Match` → Dokument; M; **vorläufig** | 200/409/412/428; während laufender oder ungeklärter endgültiger Löschung gesperrt. |
 | DELETE `/api/v1/trash/{id}` | `If-Match`, `X-Request-ID` (neue nichtleere UUID vor der ausdrücklichen Benutzeraktion speichern) → Operation-ID; M; **vorläufig** | 202/400/409/412/428; Remote-DELETE und Abschlussnachweis wie B0.6, kein blindes Retry. |
 | GET `/api/v1/trash/{id}/operations/{requestId}` | M; Status oder Receipt über vorab bekannten Dokument-/Request-Scope | 200/404; kein erneuter externer DELETE; 404 ist kein Nichtversandnachweis. |
