@@ -7,7 +7,8 @@ export function Highlight({
   readonly text: string;
   readonly terms: readonly string[];
 }) {
-  let normalized = '';
+  // Whole-text casing preserves contextual letters such as Greek final sigma.
+  const normalized = normalizeSearchText(text);
   const starts: number[] = [];
   const ends: number[] = [];
   for (let index = 0; index < text.length;) {
@@ -21,7 +22,6 @@ export function Highlight({
       starts.push(index);
       ends.push(end);
     }
-    normalized += part;
     index = end;
   }
   const ranges: { start: number; end: number }[] = [];

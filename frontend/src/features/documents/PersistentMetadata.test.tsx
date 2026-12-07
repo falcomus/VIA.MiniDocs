@@ -23,6 +23,7 @@ function setup() {
   let batchStatus = 200;
   const batches: unknown[] = [];
   const writes: { path: string; method: string; etag: string | null }[] = [];
+  const metadataWrites: unknown[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
@@ -35,6 +36,8 @@ function setup() {
         return json({ items: path.endsWith('/tags') ? tags : [], nextCursor: null });
       }
       writes.push({ path, method, etag: new Headers(init?.headers).get('If-Match') });
+      if (method === 'PATCH' && path.startsWith('/api/v1/documents/'))
+        metadataWrites.push(JSON.parse(String(init?.body)));
       if (path.endsWith('/batch-tags')) {
         batches.push(JSON.parse(String(init?.body)));
         return json({ code: 'version_mismatch' }, batchStatus);
@@ -50,6 +53,7 @@ function setup() {
     ...hook,
     writes,
     batches,
+    metadataWrites,
     removeTag: () => {
       tags = [];
     },
@@ -183,7 +187,7 @@ it('behält beim Tag-Edit die ursprüngliche Version, blockiert weitere Aktionen
   fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
   expect(onSave).toHaveBeenCalledWith({ ...tag, name: 'Mein Entwurf' }, 'update');
   expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Fertig' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Abbrechen' })).toBeDisabled();
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
   expect(onClose).not.toHaveBeenCalled();
   await act(async () => {
@@ -240,4 +244,41 @@ it('bindet einen Themen-Drag an die beim Start gelesene Version', () => {
     result.current.drop(target.id, transfer);
   });
   expect(onMove).toHaveBeenCalledWith(topic.id, target.id, '"1"');
+});
+
+it('sendet Titel und explizit leeres Datum mit der beim Editieren gelesenen Version', async () => {
+  const test = setup();
+  await waitFor(() => expect(test.result.current.ready).toBe(true));
+  const change = { id: 'first', etag: '"7"', expected: { title: 'Alt', date: '2026-01-01' }, fields: { title: 'Neu', date: null } };
+  await act(async () => {
+    expect(await test.result.current.saveMetadata(change)).toBe(true);
+  });
+  expect(test.writes).toEqual([{ path: '/api/v1/documents/first', method: 'PATCH', etag: '"7"' }]);
+  expect(test.metadataWrites).toEqual([{ title: 'Neu', documentDate: null }]);
+  test.setWriteStatus(412);
+  await act(async () => {
+    expect(await test.result.current.saveMetadata(change)).toBe(false);
+  });
+  expect(test.writes).toHaveLength(2);
+  expect(test.result.current.error).toContain('zwischenzeitlich geändert');
+});
+
+it.each([0, 101])('weist %i Dokumente vor jeglicher persistenten Mehrfachmutation ab', async (count) => {
+  const test = setup();
+  await waitFor(() => expect(test.result.current.ready).toBe(true));
+  const selected = Array.from({ length: count }, (_, i) => ({
+    id: `d${i}`, etag: '"7"', title: `D${i}`, topicId: 'topic-1', date: null, pages: null,
+    kind: 'Notiz' as const,
+  }));
+  const ids = selected.map((doc) => doc.id);
+  const versions = new Map(selected.map((doc) => [doc.id, doc.etag]));
+  await act(async () => {
+    expect(await test.result.current.move(ids, 'topic-1', versions)).toBe(false);
+    expect(await test.result.current.setTag(ids, tag.id, true, versions)).toBeNull();
+    expect(await test.result.current.saveTag(tag, 'create', selected)).toBeNull();
+    expect(await test.result.current.trashDocuments(selected)).toBeNull();
+  });
+  expect(test.writes).toEqual([]);
+  expect(test.batches).toEqual([]);
+  expect(test.result.current.error).toContain(count ? 'höchstens 100' : 'mindestens ein');
 });

@@ -1,14 +1,17 @@
 # Definition of Done
 
-Gilt für neue Tickets im [Ticketkatalog](TICKETS.md); siehe auch [Masterplan](MASTERPLAN.md) und [AGENTS.md](../AGENTS.md). Jedes Ticket dokumentiert konkrete Nachweise, Ergebnisse und gegebenenfalls ausdrücklich offene Punkte. Ein blockierter oder nicht ausgeführter Prüfschritt ist **nicht bestanden**. Ausnahme oder Verschiebung einer Abnahme nur als ausdrücklich dokumentierte Entscheidung; sie macht eine ausstehende Abnahme nicht grün.
+Gilt für alle Tickets. Seit der Baseline-Freigabe vom 04.12.2026 führt der [Masterplan](MASTERPLAN.md) den Status. Die [früheren Tickets](TICKETS.md) sind Detailreferenz. Ein belegter Teilabschluss ersetzt keine Git-, Release- oder Produktivfreigabe. Die [Arbeitsregeln](../AGENTS.md) bleiben verbindlich. Jedes Ticket dokumentiert konkrete Nachweise, Ergebnisse und gegebenenfalls ausdrücklich offene Punkte. Ein blockierter oder nicht ausgeführter Prüfschritt ist **nicht bestanden**. Ausnahme oder Verschiebung einer Abnahme nur als ausdrücklich dokumentierte Entscheidung; sie macht eine ausstehende Abnahme nicht grün.
 
 ## Allgemein
+
+- Technische TAK-Ergebnisse einschließlich ausgeführter Prüfungen, Restarbeiten und Blocker direkt im Masterplan dokumentieren. Nach vollständiger technischer Verifikation vor der Review-Freigabe „Technisch abgeschlossen – Review ausstehend“ am Ticket eintragen und den bisherigen zulässigen Status beibehalten. Die steuernde ChatGPT-Zentraleinheit muss den Wechsel auf ERLEDIGT oder ENTFALLEN ausdrücklich freigeben. Eine erforderliche Anwenderabnahme muss ebenfalls vorliegen. Fortschrittsgutschrift erst beim freigegebenen Abschluss. Nach negativem Review betroffene Punkte korrigieren und erneut verifizieren. Gültige bestehende Abschlüsse bleiben anerkannt.
 
 - Alle ticketbezogenen Akzeptanzkriterien erfüllt; vorhandene Funktionen bewahrt und Änderungen auf den Auftrag begrenzt.
 - Architektur- und Sicherheitsregeln eingehalten; keine unnötigen Abhängigkeiten. Fehler und Grenzen nachvollziehbar dokumentiert.
 - Für betroffene Frontend-Arbeit `npm run check` erfolgreich: TypeScript, ESLint, Stylelint (`npm run lint:css`), bestehende und erforderliche neue Vitest-Tests sowie Vite-Build. Bei CSS-Änderungen ist die erfolgreiche CSS-Lintprüfung Pflicht. Für API-/DB-Arbeit zusätzlich die im Ticket festgelegten projektspezifischen Build-, Lint- und Testbefehle erfolgreich; Befehle und Exitcodes festhalten.
-- `git diff --check` und Prüfung des vorgemerkten Diffs erfolgreich. Keine Secrets, Zugangsdaten, lokalen Originalreferenzen, lokalen Hilfsdateien oder Build-/Testartefakte im Commit. Relevante Dokumentation und offene Entscheidungen aktualisiert.
-- Beabsichtigte Änderungen committed und regulär nach `origin/main` gepusht; lokales `main` und tatsächliches `origin/main` abgeglichen. Bei Remote-Konflikt oder fehlender Berechtigung nicht force-pushen und Ticketabschluss nicht behaupten.
+- `git diff --check` erfolgreich. Den vorgemerkten Diff beim jeweiligen autorisierten Git-Abschluss prüfen. Keine Secrets, Zugangsdaten, lokalen Originalreferenzen, lokalen Hilfsdateien oder Build-/Testartefakte im Commit. Relevante Dokumentation und offene Entscheidungen aktualisiert.
+- Seit der ausdrücklichen Baseline-Freigabe bezeichnet ERLEDIGT je Teilzeile den vollständig nachgewiesenen, abgegrenzten Leistungsabschluss. Technische Verifikation, fachliche Abnahme, Git-Abschluss und Produktivfreigabe bleiben getrennt. Sinnvolle ausdrücklich autorisierte Git-Zwischenabschlüsse sind erwünscht. Commit und Push sind je Teilzeile nicht erforderlich. Staging-, Diff-, Secret-, Remote- und Bestandsschutzprüfungen bleiben beim jeweils einschlägigen Git-Abschluss verpflichtend. T-012-02 fixiert den autorisierten Releasequellstand. T-012-06 veröffentlicht exakt den geprüften Kandidaten einschließlich tatsächlichem Remote-Abgleich.
+- Bei Remote-Konflikt oder fehlender Berechtigung keinen Force-Push ausführen und keinen Git-Abschluss behaupten.
 
 ## UI zusätzlich
 
@@ -44,7 +47,7 @@ Gilt für neue Tickets im [Ticketkatalog](TICKETS.md); siehe auch [Masterplan](M
 - Testtitel mit tatsächlichen Assertions abgeglichen; Integration und Callback-Tests korrekt eingeordnet, keine unbelegten Schutzbehauptungen.
 - Lesbarkeit und nachvollziehbare Formatierung von Code/CSS sowie Kommentare zu fachlichen Entscheidungen geprüft; offene Qualitätsnachweise weiterhin ausgewiesen.
 
-- `npm run format:check` muss für den definierten Frontendumfang erfolgreich sein; es ist in `npm run check` integriert. Formatierung gegebenenfalls mit `npm run format` anwenden und den Diff auf unbeabsichtigte fachliche Änderungen prüfen.
+- Prettier kann freiwillig mit der lokal installierten Version und Projektkonfiguration verwendet werden (siehe [Engineering-Standards](ENGINEERING-STANDARDS.md#automatische-frontend-formatierung)). Reine Prettier-Abweichungen sind kein verpflichtendes Quality-Gate. Lesbarkeit, Code-/CSS-Qualitätsregeln und sämtliche übrigen Pflichtprüfungen bleiben verbindlich. Nach einer freigegebenen Formatierung den Diff und den betroffenen Prüfumfang kontrollieren.
 
 ## Verbindliche Regressionsfreigabe
 

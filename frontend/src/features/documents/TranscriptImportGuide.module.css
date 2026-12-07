@@ -1,0 +1,32 @@
+.guide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font-size: 13px;
+}
+.guide details {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.guide summary {
+  cursor: pointer;
+  color: var(--accent-icon);
+}
+.guide p {
+  padding-top: 8px;
+}
+.guide a {
+  color: var(--accent-icon);
+}
+.example {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-filter);
+  border: 1px solid var(--dialog-border);
+  border-radius: var(--r);
+  padding: 8px;
+  margin: 8px 0 0;
+  font-size: 12px;
+}

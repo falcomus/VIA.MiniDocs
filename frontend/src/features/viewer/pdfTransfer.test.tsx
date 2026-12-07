@@ -156,3 +156,42 @@ it('beantwortet eine Anfrage während ausstehender Änderung erst mit dem bestä
     requestId: 'edit',
   });
 });
+
+it('ignoriert Viewer-Nachrichten mit der Kennung vor dem Demo-Reset', async () => {
+  vi.stubGlobal('BroadcastChannel', TestChannel);
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    const app = render(<App />);
+    const oldChannel = TestChannel.latest;
+    const row = app.container.querySelector<HTMLElement>('[data-document-id="demo-1"]')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'In neuem Tab öffnen' }));
+    const owner = new URL(String(open.mock.calls[0][0])).searchParams.get('owner');
+    fireEvent.click(screen.getByRole('button', { name: 'Einstellungen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Demo-Daten neu laden' }));
+    expect(oldChannel.close).toHaveBeenCalledOnce();
+    const update = new MessageEvent('message', {
+      data: {
+        kind: 'transcript-update',
+        owner,
+        requestId: 'old-edit',
+        documentId: 'demo-1',
+        operation: { kind: 'set', page: 2, text: 'VeralteterViewerMarker' },
+      },
+    });
+    act(() => {
+      oldChannel.onmessage?.(update);
+      TestChannel.latest.onmessage?.(update);
+    });
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'VeralteterViewerMarker' },
+    });
+    expect(await screen.findByText('Keine Treffer')).toBeInTheDocument();
+    expect(TestChannel.latest.postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: 'old-edit' }),
+    );
+  } finally {
+    open.mockRestore();
+    confirm.mockRestore();
+  }
+});

@@ -64,6 +64,7 @@ export function TranscriptPane({
     onPageChange(matches[index].page);
   }
   const editDisabled = Boolean(persistent && (!persistent.ready || persistent.busy));
+  const singlePage = (document.pages ?? 1) === 1;
   function replaceOne() {
     if (editDisabled) return;
     const match = matches[current < 0 ? 0 : current];
@@ -89,7 +90,7 @@ export function TranscriptPane({
   }
   return (
     <section className={styles.pane} aria-label="Transkript">
-      <header className={styles.srOnly}>
+      <header className={styles.heading}>
         <h2>Transkript · Seite {page}</h2>
         <span>
           {document.transcript
@@ -104,7 +105,6 @@ export function TranscriptPane({
         </span>
       </header>
       <div className={styles.search}>
-        <strong>Transkript</strong>
         <div className={styles.group} role="group" aria-label="Transkript durchsuchen">
           <input
             value={query}
@@ -161,11 +161,16 @@ export function TranscriptPane({
         </div>
         {persistent && (
           <div className={styles.group} role="group" aria-label="Transkript speichern">
-            <button type="button" disabled={!persistent.canSave} onClick={persistent.save}>
-              Speichern
-            </button>
             <button type="button" disabled={persistent.busy} onClick={persistent.reload}>
               Neu laden
+            </button>
+            <button
+              className={styles.saveButton}
+              type="button"
+              disabled={!persistent.canSave}
+              onClick={persistent.save}
+            >
+              Speichern
             </button>
           </div>
         )}
@@ -214,7 +219,7 @@ export function TranscriptPane({
               />
             </section>
           ))}
-      <div className={styles.cards}>
+      <div className={`${styles.cards} ${singlePage ? styles.singlePage : ''}`}>
         {Array.from({ length: document.pages ?? 1 }, (_, index) => {
           const number = index + 1;
           const text = texts.get(number) ?? '';

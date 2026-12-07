@@ -13,6 +13,7 @@ export function DocumentOverview({
   tags,
   onTags,
   onOpen,
+  onDownload,
   documentDrag,
   topics,
   selectedTopicId,
@@ -21,6 +22,7 @@ export function DocumentOverview({
 }: {
   readonly tags: readonly TagDefinition[];
   readonly onTags: (id: string) => void;
+  readonly onDownload?: (id: string) => void;
   readonly onOpen: (id: string, forceTab: boolean) => void;
   readonly workspace: DocumentWorkspace;
   readonly documentDrag: DocumentDrag;
@@ -62,6 +64,7 @@ export function DocumentOverview({
       tags={tags}
       onTags={onTags}
       onOpen={onOpen}
+      onDownload={onDownload}
       workspace={workspace}
       documentDrag={documentDrag}
       documents={visible}

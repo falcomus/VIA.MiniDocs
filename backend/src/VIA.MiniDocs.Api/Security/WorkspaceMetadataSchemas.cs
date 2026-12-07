@@ -26,7 +26,7 @@ internal static class WorkspaceMetadataSchemas
     else if (dto == typeof(PendingAssignInput))
     {
       schema.Required = new HashSet<string> { "documentId", "conflictAction" };
-      properties["conflictAction"] = new OpenApiSchema { Type = JsonSchemaType.String, Enum = ["replace", "cancel"] };
+      properties["conflictAction"] = new OpenApiSchema { Type = JsonSchemaType.String, Enum = ["replace", "cancel", "only_unique"] };
     }
     else if (dto == typeof(PendingTranscriptDto))
       properties["status"] = new OpenApiSchema { Type = JsonSchemaType.String, Enum = ["pending", "matched", "discarded"] };
@@ -77,6 +77,8 @@ internal static class WorkspaceMetadataSchemas
       properties["kind"] = new OpenApiSchema { Type = JsonSchemaType.String, Enum = ["meeting", "note"] };
       properties["availability"] = new OpenApiSchema { Type = JsonSchemaType.String,
         Enum = ["pending_upload", "upload_failed", "available", "missing", "delete_pending"] };
+      properties["transcriptStatus"] = new OpenApiSchema { Type = JsonSchemaType.String,
+        Enum = ["missing", "available", "edited"] };
       properties["pageCount"] = new OpenApiSchema { Type = JsonSchemaType.Integer | JsonSchemaType.Null,
         Format = "int32", Minimum = "1", Maximum = "100000" };
     }

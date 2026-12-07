@@ -9,7 +9,7 @@ import { PrivatePreviewSession } from './privatePreviewSession';
 export function TranscriptStatus({ document }: { readonly document: DocumentSummary }) {
   const status =
     document.metadataOnly && document.transcript === undefined
-      ? 'unknown'
+      ? (document.transcriptStatus ?? 'unknown')
       : !document.transcript
         ? 'missing'
         : document.transcript.edited
@@ -25,49 +25,73 @@ export function TranscriptStatus({ document }: { readonly document: DocumentSumm
           : 'Transkript vorhanden';
   return (
     <span
-      className={`${styles.status} ${status === 'missing' ? styles.missing : ''}`}
+      className={`${styles.status} ${styles[status]}`}
       aria-label={label}
       title={label}
     >
-      <Icon name="text" />
+      <Icon name={status === 'edited' ? 'check' : 'text'} />
       {status === 'unknown'
-        ? '–'
+        ? 'Unbekannt'
         : status === 'missing'
-          ? 'fehlt'
+          ? 'Transkript fehlt'
           : status === 'edited'
-            ? 'bearb.'
-            : ''}
+            ? 'Transkript bearbeitet'
+            : 'Transkript vorhanden'}
     </span>
   );
 }
 export function DocumentActions({
   onTags,
   onOpenTab,
+  onDownload,
   document,
 }: {
   readonly onTags?: () => void;
+  readonly onDownload?: () => void;
   readonly onOpenTab?: () => void;
   readonly document?: DocumentSummary;
 }) {
   return (
     <div className={styles.actions}>
-      <button disabled={!onTags} onClick={onTags} aria-label="Tags zuweisen">
+      <button
+        type="button"
+        disabled={!onTags}
+        onClick={onTags}
+        aria-label="Tags zuweisen"
+        title="Tags zuweisen"
+      >
         <Icon name="tag" />
       </button>
-      <button disabled={!onOpenTab} onClick={onOpenTab} aria-label="In neuem Tab öffnen">
+      <button
+        type="button"
+        disabled={!onOpenTab}
+        onClick={onOpenTab}
+        aria-label="In neuem Tab öffnen"
+        title="In neuem Tab öffnen"
+      >
         <Icon name="external" />
       </button>
-      {document?.demoUrl ? (
+      {onDownload ? (
+        <button
+          type="button"
+          onClick={onDownload}
+          aria-label="Herunterladen"
+          title="Herunterladen"
+        >
+          <Icon name="download" />
+        </button>
+      ) : document?.demoUrl ? (
         <a
           href={document.demoUrl}
           download={document.fileName}
           aria-label="Herunterladen"
+          title="Herunterladen"
           onClick={(event) => event.stopPropagation()}
         >
           <Icon name="download" />
         </a>
       ) : (
-        <button disabled aria-label="Herunterladen">
+        <button type="button" disabled aria-label="Herunterladen" title="Herunterladen nicht verfügbar">
           <Icon name="download" />
         </button>
       )}
@@ -173,6 +197,7 @@ function PrivatePreview({ id }: { readonly id: string }) {
         <img
           src={current}
           alt="PDF-Vorschau, erste Seite"
+          draggable={false}
           loading="lazy"
           onError={() => setResult({ session, url: null })}
         />

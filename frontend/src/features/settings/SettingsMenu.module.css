@@ -5,37 +5,48 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--line);
+  width: var(--toolbar-control-size);
+  height: var(--toolbar-control-size);
+  border: 1px solid var(--toolbar-border);
   background: var(--panel);
   border-radius: var(--r);
   cursor: pointer;
 }
 .gear:hover {
   background: var(--surface-hover);
+  border-color: var(--accent-2);
+}
+.gear[aria-expanded='true'] {
+  background: var(--selection-strong);
+  border-color: var(--selection-edge);
+  color: var(--selection-on-strong);
+}
+.gear > svg {
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
 }
 .panel {
   position: absolute;
   right: 0;
   top: calc(100% + 8px);
-  width: min(300px, calc(100vw - 24px));
+  width: min(320px, calc(100vw - 24px));
   z-index: 70;
-  padding: 14px;
+  padding: 12px;
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--dialog-border);
   border-radius: 10px;
   box-shadow: var(--shadow-lg);
 }
 .panel h2 {
-  margin: 0 0 12px;
-  font-size: 15px;
+  margin: 0 0 10px;
+  font-size: var(--dialog-title-size);
+  font-weight: var(--dialog-title-weight);
 }
 .panel fieldset {
   min-width: 0;
   border: 0;
   margin: 0;
-  padding: 0 0 12px;
+  padding: 0 0 10px;
 }
 .panel legend {
   margin-bottom: 8px;
@@ -46,35 +57,73 @@
 .choices {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 .choices label {
-  display: inline-flex;
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+  flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 5px 7px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: var(--surface-filter);
+  text-align: center;
   cursor: pointer;
 }
+.choices label:hover {
+  background: var(--surface-hover);
+}
 .choices label:has(input:checked) {
-  border-color: var(--accent-2);
-  background: var(--accent-weak);
-  color: var(--text);
+  border-color: var(--selection-edge);
+  background: var(--selection-strong);
+  color: var(--selection-on-strong);
+  font-weight: 600;
+}
+.choices label:has(input:focus-visible) {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.choices label > svg {
+  width: 20px;
+  height: 20px;
 }
 .choices input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   margin: 0;
-  accent-color: var(--accent-2);
+  opacity: 0;
 }
 .manage {
+  display: flex;
   width: 100%;
+  align-items: center;
+  gap: 8px;
   text-align: left;
   border: 0;
   border-top: 1px solid var(--line);
-  padding: 12px 5px 3px;
+  padding: 8px 5px 4px;
   background: transparent;
   cursor: pointer;
 }
+.manage span {
+  flex: 1;
+}
 .manage:hover {
   color: var(--accent-2);
+}
+.buildInfo {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  user-select: text;
 }

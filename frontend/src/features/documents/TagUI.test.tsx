@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { App } from '../../App';
 import { validateTag } from './tagOperations';
-import { demoTags } from './tags';
+import { defaultTagColor, demoTags, tagPalette } from './tags';
 import { demoDocuments } from './demoDocuments';
 import { demoTopics } from '../topics/demoTopics';
 import { documentReducer } from './documentOperations';
@@ -207,7 +207,7 @@ it('erhält Undo nach Tagänderung bei aktiver themenübergreifender Suche', () 
   expect(row.getByText('Idee')).toBeInTheDocument();
 });
 it.each(['Kachelansicht', 'Listenansicht'])(
-  'bietet in der %s Tag- und Tabaktionen an und deaktiviert Download',
+  'bietet in der %s Tag-, Tab- und Downloadaktionen an',
   (view) => {
     render(<App />);
     if (view === 'Listenansicht')
@@ -216,10 +216,54 @@ it.each(['Kachelansicht', 'Listenansicht'])(
     const tag = row.getByRole('button', { name: 'Tags zuweisen' });
     expect(tag).toBeEnabled();
     expect(row.getByRole('button', { name: 'In neuem Tab öffnen' })).toBeEnabled();
-    expect(row.getByRole('button', { name: 'Herunterladen' })).toBeDisabled();
+    expect(row.getByRole('button', { name: 'Herunterladen' })).toBeEnabled();
     fireEvent.click(tag);
     fireEvent.click(modal().getByRole('checkbox', { name: 'Idee' }));
     fireEvent.click(modal().getByRole('button', { name: 'Fertig' }));
     expect(row.getByText('Idee')).toBeInTheDocument();
   },
 );
+
+it('bietet zwölf Vorgabefarben und bewahrt individuelle Farben beim Bearbeiten', () => {
+  render(<App />);
+  openManage();
+  fireEvent.click(modal().getByRole('button', { name: 'Neuer Tag' }));
+  const palette = within(modal().getByRole('group', { name: 'Vorgabefarben' }));
+  expect(palette.getAllByRole('button')).toHaveLength(12);
+  expect(modal().getByLabelText('Farbe')).toHaveValue(defaultTagColor(demoTags.length));
+  for (const choice of tagPalette) {
+    const button = palette.getByRole('button', { name: choice.name });
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(modal().getByLabelText('Farbe')).toHaveValue(choice.color);
+  }
+  fireEvent.change(modal().getByLabelText('Name'), { target: { value: 'Individuell' } });
+  fireEvent.change(modal().getByLabelText('Farbe'), { target: { value: '#123456' } });
+  expect(palette.queryByRole('button', { pressed: true })).not.toBeInTheDocument();
+  fireEvent.click(modal().getByRole('button', { name: 'Speichern' }));
+  fireEvent.click(modal().getByRole('button', { name: 'Individuell bearbeiten' }));
+  expect(modal().getByLabelText('Farbe')).toHaveValue('#123456');
+});
+
+
+it('zeigt eine kompakte Tagtabelle und fokussiert bei Löschbestätigung die sichere Aktion', () => {
+  render(<App />);
+  openManage();
+  const table = modal().getByRole('table', { name: 'Tags verwalten' });
+  expect(within(table).getByRole('columnheader', { name: 'Beschreibung' })).toBeVisible();
+  expect(within(table).getByRole('button', { name: 'Projekt bearbeiten' })).toBeEnabled();
+  fireEvent.click(within(table).getByRole('button', { name: 'Projekt löschen' }));
+  const cancel = modal().getByRole('button', { name: 'Abbrechen' });
+  const remove = modal().getByRole('button', { name: 'Endgültig löschen' });
+  expect(cancel).toHaveFocus();
+  expect(cancel.nextElementSibling).toBe(remove);
+  expect(modal().queryByRole('button', { name: 'Fertig' })).not.toBeInTheDocument();
+  fireEvent.click(cancel);
+  expect(modal().getByRole('button', { name: 'Fertig' })).toHaveFocus();
+  fireEvent.click(modal().getByRole('button', { name: 'Projekt bearbeiten' }));
+  expect(modal().queryByRole('table')).not.toBeInTheDocument();
+  expect(modal().queryByRole('button', { name: 'Fertig' })).not.toBeInTheDocument();
+  expect(modal().getByRole('button', { name: 'Abbrechen' }).nextElementSibling).toBe(
+    modal().getByRole('button', { name: 'Speichern' }),
+  );
+});

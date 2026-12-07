@@ -1,5 +1,18 @@
+import { ImportReport } from './features/documents/ImportReport';
+import {
+  ImportStructureError,
+  localTranscriptId,
+  registerLocalTranscript,
+  type ImportOutcome,
+  type ImportResult,
+  type ReportTranscriptImport,
+} from './features/documents/importResult';
+import { archiveNameKey } from './features/documents/archivePolicy';
+import { prepareTranscriptSources } from './features/documents/prepareTranscriptSources';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppShell, Content, Sidebar, Toolbar } from './components/AppShell';
+import { Icon } from './components/Icon';
+import trashStyles from './features/documents/TrashPanel.module.css';
 import { topicDisplayName } from './features/topics/topicDisplayName';
 import { TopicTree } from './features/topics/TopicTree';
 import { useTopicDrag } from './features/topics/useTopicDrag';
@@ -15,7 +28,16 @@ import {
 import type { Topic, TopicId } from './features/topics/topic.types';
 import { initialDocuments, initialTopics, initialTags } from './features/documents/demoDataset';
 import { DocumentOverview } from './features/documents/DocumentOverview';
-import type { DocumentView } from './features/documents/document.types';
+import type { DocumentSummary, DocumentView } from './features/documents/document.types';
+import {
+  prepareArchiveExportSources,
+  readDocumentPdf,
+} from './features/documents/documentArchiveDownload';
+import {
+  archiveDownloadName,
+  collectDemoTopicArchive,
+  collectPersistentTopicArchive,
+} from './features/documents/topicArchive';
 import styles from './App.module.css';
 import { useDocumentWorkspace } from './features/documents/useDocumentWorkspace';
 import { useDocumentDrag } from './features/documents/useDocumentDrag';
@@ -25,19 +47,25 @@ import { useOpeningMode } from './features/viewer/openingMode';
 import { DocumentViewer } from './features/viewer/DocumentViewer';
 import { openViewerTab, startPage } from './features/viewer/viewerModel';
 import { PendingTranscriptDialog } from './features/documents/PendingTranscriptDialog';
-import { isTranscriptFile } from './features/documents/transcriptImport';
+import { DemoTranscriptDialog } from './features/documents/DemoTranscriptDialog';
+import type { TranscriptImport } from './features/documents/transcriptImport';
 import { importPdfs } from './features/documents/pdfImport';
 import {
   channelName,
   isRequest,
+  isMetadataUpdate,
   isTranscriptUpdate,
   isTopicUpdate,
 } from './features/viewer/pdfTransfer';
-import type { PdfRequest } from './features/viewer/pdfTransfer';
+import type { MetadataUpdate, PdfRequest } from './features/viewer/pdfTransfer';
+import { canChangeMetadata, sameMetadata } from './features/documents/documentMetadata';
 import type { ViewerSession } from './features/viewer/viewerModel';
 import { SelectionBar } from './features/documents/SelectionBar';
 import { TagDialog } from './features/documents/TagDialog';
 import { TrashPanel } from './features/documents/TrashPanel';
+import { trashActionLimit, trashLimitMessage } from './features/documents/trashPolicy';
+import { documentBatchError, documentActionLimit } from './features/documents/documentBatchPolicy';
+import { DemoTrashPanel } from './features/documents/DemoTrashPanel';
 import type { TagDialogState } from './features/documents/TagDialog';
 import type { PersistentWorkspace } from './features/documents/usePersistentWorkspace';
 import type { ReactNode } from 'react';
@@ -50,7 +78,11 @@ export function App({
   readonly accountActions?: ReactNode;
 } = {}) {
   const isPersistent = persistent !== undefined;
+  const [demoSession, setDemoSession] = useState(() => new AbortController());
+  const workspaceScope = persistent?.searchSource.session ?? demoSession.signal;
+  const workspaceScopeRef = useRef(workspaceScope);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [persistentTrashCount, setPersistentTrashCount] = useState<number | null>(null);
   const [trashBusy, setTrashBusy] = useState(false);
   const trashBusyRef = useRef(false);
   const [trashConfirmation, setTrashConfirmation] = useState(false);
@@ -79,22 +111,96 @@ export function App({
       ? { id, ids: [id], hits: {} }
       : null;
   });
-  const [demoTags, setTags] = useState(() => (isPersistent ? [] : initialTags));
-  const tags = persistent?.tags ?? demoTags;
-  const search = useSearchState(isPersistent ? tags.map((tag) => tag.id) : undefined);
-  const [pendingImportFiles, setPendingImportFiles] = useState<readonly File[] | null>(null);
-  const [mixedImportBusy, setMixedImportBusy] = useState(false);
+  const search = useSearchState(persistent?.tags.map((tag) => tag.id));
+  const [pendingImport, setPendingImport] = useState<{
+    readonly scope: AbortSignal | undefined;
+    readonly files: readonly File[];
+    readonly resolutionOnly?: boolean;
+    readonly preferredTargets?: ReadonlyMap<string, string>;
+  } | null>(null);
+  const [demoReview, setDemoReview] = useState<{
+    scope: AbortSignal;
+    ids: ReadonlySet<string>;
+    focus: HTMLElement | null;
+  } | null>(null);
+  const pendingImportFiles =
+    pendingImport && pendingImport.scope === workspaceScope ? pendingImport.files : null;
+  const setPendingImportFiles = (files: readonly File[] | null) => {
+    setPendingImport(files ? { scope: workspaceScope, files } : null);
+  };
+  const [importRejection, setImportRejection] = useState('');
+  const [importController, setImportController] = useState<AbortController | null>(null);
+  const [importPreferredTargets, setImportPreferredTargets] = useState<ReadonlyMap<string, string>>(
+    new Map(),
+  );
+  const [importResults, setImportResults] = useState<readonly ImportResult[]>([]);
+  const importOrigins = useRef(new WeakMap<File, { source: string; name: string }>());
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const archiveBusyRef = useRef(false);
+  const downloadUrls = useRef(new Map<string, number>());
+  const archiveController = useRef<AbortController | null>(null);
+  const previousWorkspaceScope = useRef(workspaceScope);
   const [pendingImportFocus, setPendingImportFocus] = useState<HTMLElement | null>(null);
   const [tagDialog, setTagDialog] = useState<TagDialogState | null>(null);
   const workspace = useDocumentWorkspace(
     persistent ? [] : initialDocuments,
     topics,
+    initialTags,
     selectedTopicId,
     search,
     persistent,
+    workspaceScope,
   );
-  const [owner] = useState(() => crypto.randomUUID());
+  const tags = workspace.tags;
+  // Consume the review request once, against the reducer's updated snapshot.
+  // Adjust this component before committing, rather than opening a dialog in an effect.
+  if (demoReview !== null) {
+    setDemoReview(null);
+    if (
+      demoReview.scope === workspaceScope &&
+      !workspaceScope.aborted &&
+      workspace.pendingTranscripts?.some((entry) => {
+        const id = localTranscriptId(entry);
+        return id !== undefined && demoReview.ids.has(id);
+      })
+    ) {
+      setPendingImportFocus(demoReview.focus);
+      setImportRejection('');
+      setPendingImport({ scope: workspaceScope, files: [], resolutionOnly: true });
+    }
+  }
+  useEffect(() => () => archiveController.current?.abort(), []);
+  useLayoutEffect(() => {
+    const urls = downloadUrls.current;
+    return () => {
+      for (const [url, timer] of urls) {
+        window.clearTimeout(timer);
+        URL.revokeObjectURL(url);
+      }
+      urls.clear();
+    };
+  }, [workspaceScope]);
+  useLayoutEffect(() => {
+    workspaceScopeRef.current = workspaceScope;
+    if (previousWorkspaceScope.current === workspaceScope) return;
+    previousWorkspaceScope.current = workspaceScope;
+    archiveController.current?.abort();
+    archiveController.current = null;
+    archiveBusyRef.current = false;
+    setArchiveBusy(false);
+    setImportController(null);
+    setImportResults([]);
+    setImportPreferredTargets(new Map());
+    importOrigins.current = new WeakMap();
+    setPendingImport(null);
+    setDemoReview(null);
+    setPendingImportFocus(null);
+    setPersistentTrashCount(null);
+  }, [workspaceScope]);
+  const [owner, setOwner] = useState(() => crypto.randomUUID());
   const pendingAcks = useRef<string[]>([]);
+  const pendingMetadata = useRef<MetadataUpdate[]>([]);
+  const saveMetadata = useRef(workspace.saveMetadata);
   const pendingRequests = useRef<PdfRequest[]>([]);
   const transferChannel = useRef<BroadcastChannel | null>(null);
   const [ackSequence, setAckSequence] = useState(0);
@@ -104,8 +210,9 @@ export function App({
   const previousTopicList = useRef(topics);
   useEffect(() => {
     editTranscript.current = workspace.editTranscript;
+    saveMetadata.current = workspace.saveMetadata;
     moveDocument.current = workspace.move;
-  }, [workspace.editTranscript, workspace.move]);
+  }, [workspace.editTranscript, workspace.move, workspace.saveMetadata]);
   const navigationRevision = useRef(0);
   function changeSearch(next: SearchState) {
     navigationRevision.current++;
@@ -113,9 +220,18 @@ export function App({
     search.setCriteria(next);
   }
   const { documents } = workspace;
+  const demoTrash = workspace.trashed ?? [];
+  const trashCount = persistent ? persistentTrashCount : demoTrash.length;
+  const trashCountLabel =
+    trashCount === null
+      ? 'Papierkorbanzahl noch nicht bestätigt'
+      : `${trashCount} Dokument${trashCount === 1 ? '' : 'e'} im Papierkorb`;
   const transferData = useRef({ documents, topics, tags });
-  useEffect(() => {
+  // The channel must see the committed snapshot before the new UI can receive requests.
+  useLayoutEffect(() => {
     transferData.current = { documents, topics, tags };
+  }, [documents, topics, tags]);
+  useEffect(() => {
     for (const document of documents) {
       const previous = previousTopics.current.get(document.id);
       if (
@@ -132,6 +248,13 @@ export function App({
     }
     previousTopics.current = new Map(documents.map((document) => [document.id, document.topicId]));
     previousTopicList.current = topics;
+    for (const update of pendingMetadata.current.splice(0)) {
+      const document = documents.find((doc) => doc.id === update.change.id);
+      transferChannel.current?.postMessage({
+        kind: 'metadata-result', owner, requestId: update.requestId,
+        confirmed: !!document && sameMetadata(document, update.change.fields),
+      });
+    }
     for (const requestId of pendingAcks.current.splice(0))
       transferChannel.current?.postMessage({ kind: 'transcript-ack', owner, requestId });
     for (const request of pendingRequests.current.splice(0)) {
@@ -152,6 +275,21 @@ export function App({
     const channel = new BroadcastChannel(channelName);
     transferChannel.current = channel;
     channel.onmessage = (event: MessageEvent<unknown>) => {
+      if (workspaceScope.aborted) return;
+      if (isMetadataUpdate(event.data)) {
+        const update = event.data;
+        if (update.owner !== owner) return;
+        const current = transferData.current.documents.find((doc) => doc.id === update.change.id);
+        if (!current || !canChangeMetadata(current, update.change) ||
+            pendingMetadata.current.some((item) => item.change.id === update.change.id)) {
+          channel.postMessage({ kind: 'metadata-result', owner, requestId: update.requestId, confirmed: false });
+          return;
+        }
+        pendingMetadata.current.push(update);
+        void saveMetadata.current(update.change);
+        setAckSequence((value) => value + 1);
+        return;
+      }
       if (isTopicUpdate(event.data)) {
         const update = event.data;
         if (
@@ -180,7 +318,7 @@ export function App({
       if (!isRequest(event.data)) return;
       const request = event.data;
       if (request.owner && request.owner !== owner) return;
-      if (pendingAcks.current.length) {
+      if (pendingAcks.current.length || pendingMetadata.current.length) {
         pendingRequests.current.push(request);
         return;
       }
@@ -201,56 +339,448 @@ export function App({
       transferChannel.current = null;
       channel.close();
     };
-  }, [owner, isPersistent]);
+  }, [owner, isPersistent, workspaceScope]);
   const [dialog, setDialog] = useState<
     (TopicDialogState & { etag?: string; documentVersions?: ReadonlyMap<string, string> }) | null
   >(null);
   const [dialogError, setDialogError] = useState('');
   const importRef = useRef<(files: File[]) => void>(() => {});
-  useEffect(() => {
-    importRef.current = (files) => {
+
+  function showDownloadedBlob(blob: Blob, fileName: string) {
+    const url = URL.createObjectURL(blob);
+    const link = window.document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.hidden = true;
+    window.document.body.append(link);
+    link.click();
+    link.remove();
+    downloadUrls.current.set(
+      url,
+      window.setTimeout(() => {
+        downloadUrls.current.delete(url);
+        URL.revokeObjectURL(url);
+      }, 0),
+    );
+  }
+
+  async function importFiles(files: readonly File[], fromPicker = false) {
+    if (pendingImportFiles && !fromPicker) {
+      setImportRejection(
+        'Weitere Dateien wurden nicht übernommen. Schließe zuerst den Importdialog.',
+      );
+      return;
+    }
+    if (archiveBusyRef.current || viewer || dialog || tagDialog) {
+      workspace.setMessage('Schließe den offenen Dialog oder warte auf den laufenden Vorgang.');
+      return;
+    }
+    const focus = fromPicker
+      ? pendingImportFocus
+      : document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    if (fromPicker) setPendingImport(null);
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, workspaceScope]);
+    const sameScope = () => !workspaceScope.aborted && workspaceScopeRef.current === workspaceScope;
+    const current = () => {
+      if (!sameScope()) return false;
+      signal.throwIfAborted();
+      return true;
+    };
+    archiveController.current = controller;
+    archiveBusyRef.current = true;
+    setArchiveBusy(true);
+    setImportController(controller);
+    workspace.setMessage('');
+    setImportResults([]);
+    const results: ImportResult[] = importResults.filter(
+      (row) =>
+        row.status === 'pending' &&
+        row.transcriptId &&
+        (workspace.transcriptImportStatuses?.get(row.transcriptId)?.status ?? 'pending') ===
+          'pending',
+    );
+    let pendingSources: readonly { source: string; name: string }[] = files.map(({ name }) => ({
+      source: name,
+      name,
+    }));
+    try {
+      const { expandDocumentArchives, archiveTargetId } =
+        await import('./features/documents/documentArchive');
+      const expanded = await expandDocumentArchives(files, signal, true);
+      if (!current()) return;
+      results.push(...(expanded.results ?? []));
+      importOrigins.current = new WeakMap(expanded.origins);
+      const origin = (file: File) =>
+        expanded.origins?.get(file) ?? { source: file.name, name: file.name };
+      pendingSources = [...expanded.pdfs, ...expanded.transcripts].map(origin);
+      const record = (
+        file: File,
+        status: ImportOutcome['status'],
+        reason?: string,
+        requestId?: string,
+      ) =>
+        results.push({
+          ...origin(file),
+          status,
+          reason,
+          requestId,
+          kind: /\.pdf$/i.test(file.name) ? 'pdf' : 'transcript',
+        });
+      const sources = await prepareTranscriptSources(expanded.transcripts, signal, true);
+      if (!current()) return;
+      const prepared = sources.flatMap((source) => {
+        if ('entries' in source) return [source];
+        record(source.file, 'failed', source.failure);
+        return [];
+      });
+      const pdfs = expanded.pdfs;
+      let outcomes: readonly ImportOutcome[] = [];
+      let localDocuments: readonly DocumentSummary[] = [];
+      const archiveTargets = new Map<TranscriptImport, string>();
+      const preferredTargets = new Map<string, string>();
+      let blocked = false;
       if (persistent) {
-        if (pendingImportFiles) return;
-        const transcriptFiles = files.filter(isTranscriptFile);
-        if (transcriptFiles.length && (viewer || dialog || tagDialog)) {
-          workspace.setMessage(
-            'Bitte schließe zuerst den offenen Dialog, um Transkripte zu importieren.',
-          );
-          return;
+        if (pdfs.length) {
+          const result = await persistent.importFiles(pdfs, controller.signal);
+          if (!sameScope()) return;
+          blocked = !result || result.blocked;
+          outcomes = result?.outcomes ?? [];
         }
-        const pdfFiles = files.filter((file) => !isTranscriptFile(file));
-        const session = persistent.searchSource.session;
-        if (transcriptFiles.length) {
-          setPendingImportFocus(
-            document.activeElement instanceof HTMLElement &&
-              document.activeElement !== document.body
-              ? document.activeElement
-              : null,
-          );
-          setPendingImportFiles(transcriptFiles);
-          if (!pdfFiles.length) return;
-          setMixedImportBusy(true);
-        }
-        void persistent
-          .importFiles(pdfFiles)
-          .then((result) => {
-            if (session.aborted) return;
-            if (result)
-              workspace.setMessage([`${result.count} PDF importiert.`, ...result.errors].join(' '));
-          })
-          .finally(() => {
-            if (transcriptFiles.length && !session.aborted) setMixedImportBusy(false);
-          });
-        return;
-      }
-      void importPdfs(files).then(({ documents: imported, errors }) => {
-        if (imported.length) {
-          workspace.importDocuments(imported);
+      } else if (pdfs.length) {
+        const parsed = await importPdfs(pdfs);
+        if (!current()) return;
+        outcomes = parsed.outcomes;
+        if (parsed.documents.length) {
+          localDocuments = parsed.documents;
           setSelectedTopicId('unassigned');
           search.setCriteria({ ...emptySearch, mode: search.criteria.mode });
         }
-        workspace.setMessage([`${imported.length} PDF importiert.`, ...errors].join(' '));
+      }
+      const failedNames = new Set<string>();
+      pdfs.forEach((file, index) => {
+        const result = outcomes[index];
+        const status = result?.status ?? 'not-started';
+        if (status !== 'success' && status !== 'warning')
+          failedNames.add(archiveNameKey(file.name));
+        record(file, status, result?.reason, result?.requestId);
       });
+      const localEntries: TranscriptImport[] = [];
+      const localIds = new Set<string>();
+      let needsReview = false;
+      let blockedByTranscript = false;
+      for (const { file, entries } of prepared) {
+        if (controller.signal.aborted) {
+          record(file, 'aborted', 'Import abgebrochen.');
+          continue;
+        }
+        if (blocked) {
+          record(
+            file,
+            'not-started',
+            blockedByTranscript
+              ? 'Der vorherige Transkriptimport muss geklärt werden.'
+              : 'Ein PDF-Upload ist ungeklärt oder konnte nicht gestartet werden.',
+          );
+          continue;
+        }
+        const safe = entries.filter((entry) => !failedNames.has(archiveNameKey(entry.fileName)));
+        for (const entry of entries) {
+          if (!safe.includes(entry))
+            results.push({
+              ...origin(file),
+              kind: 'transcript',
+              name: origin(file).name + ' → ' + entry.fileName,
+              status: 'pending',
+              reason:
+                'Das mitgelieferte PDF wurde nicht erfolgreich importiert. Bitte prüfe die Datei und importiere sie mit dem Transkript erneut.',
+            });
+        }
+        if (!safe.length) continue;
+        if (persistent) {
+          const targets = new Map<TranscriptImport, string>();
+          for (const entry of safe) {
+            const target = archiveTargetId(expanded, file, entry, outcomes);
+            if (target) targets.set(entry, target);
+          }
+          const result = await persistent.createPendingTranscripts(
+            safe,
+            controller.signal,
+            targets,
+          );
+          if (!sameScope()) return;
+          for (const outcome of result?.outcomes ??
+            safe.map((entry): ImportOutcome => ({
+              name: entry.fileName,
+              status: 'not-started',
+              reason: 'Der Transkriptimport konnte nicht bestätigt werden.',
+            }))) {
+            results.push({
+              ...outcome,
+              source: origin(file).source,
+              kind: 'transcript',
+              name: origin(file).name + ' → ' + outcome.name,
+            });
+            if (outcome.status === 'pending' && outcome.transcriptId) {
+              const entry = safe.find(({ fileName }) => fileName === outcome.name);
+              const target = entry && archiveTargetId(expanded, file, entry, outcomes);
+              if (target) preferredTargets.set(outcome.transcriptId, target);
+            }
+            if (outcome.status === 'pending') needsReview = true;
+          }
+          if (!result || result.unconfirmed) {
+            blocked = true;
+            blockedByTranscript = true;
+          }
+        } else {
+          for (const entry of safe) {
+            const transcriptId = registerLocalTranscript(entry);
+            localEntries.push(entry);
+            const target = archiveTargetId(expanded, file, entry, outcomes);
+            if (target) archiveTargets.set(entry, target);
+            localIds.add(transcriptId);
+            results.push({
+              ...origin(file),
+              kind: 'transcript',
+              name: origin(file).name + ' → ' + entry.fileName,
+              status: 'pending',
+              transcriptId,
+            });
+          }
+        }
+      }
+      if (!sameScope()) return;
+      if (persistent && !blocked && !signal.aborted) {
+        // Current sources and archive-local pairs have priority over older waiting imports.
+        const suppliedNames = new Set(
+          prepared.flatMap(({ entries }) => entries.map((entry) => archiveNameKey(entry.fileName))),
+        );
+        const confirmedPdfIds = new Set(
+          outcomes.flatMap(({ name, status, documentId }) =>
+            documentId &&
+            (status === 'success' || status === 'warning') &&
+            !suppliedNames.has(archiveNameKey(name)) &&
+            !failedNames.has(archiveNameKey(name))
+              ? [documentId]
+              : [],
+          ),
+        );
+        if (confirmedPdfIds.size) {
+          const assigned = await persistent.assignPendingForImportedPdfs(
+            confirmedPdfIds,
+            controller.signal,
+          );
+          if (!sameScope()) return;
+          for (const result of assigned ?? []) {
+            const previous = result.transcriptId
+              ? results.findIndex((row) => row.transcriptId === result.transcriptId)
+              : -1;
+            if (previous < 0) results.push(result);
+            else {
+              // Retain the source/name of an earlier report, updating its outcome exactly once.
+              results[previous] = {
+                ...results[previous],
+                status: result.status,
+                reason: result.reason,
+              };
+            }
+            if (result.status === 'pending') needsReview = true;
+          }
+          if (!assigned && !signal.aborted)
+            results.push({
+              name: 'Vorgemerkte Transkripte',
+              source: 'Importprüfung',
+              status: 'unconfirmed',
+              reason: 'Die Prüfung konnte nicht bestätigt werden. Bitte prüfe den Importeingang.',
+            });
+        }
+      }
+      setImportResults(
+        results.length
+          ? results
+          : files.map(({ name }) => ({
+              source: name,
+              name,
+              status: 'skipped',
+              reason: 'Keine importierbaren Inhalte gefunden.',
+            })),
+      );
+      setImportPreferredTargets(preferredTargets);
+      if (
+        !persistent &&
+        !controller.signal.aborted &&
+        (localDocuments.length || localEntries.length)
+      ) {
+        workspace.importDocuments(localDocuments, localEntries, archiveTargets);
+        if (localEntries.length) setDemoReview({ scope: workspaceScope, ids: localIds, focus });
+      }
+      if (needsReview && !controller.signal.aborted) {
+        setPendingImportFocus(focus);
+        setImportRejection('');
+        setPendingImport({
+          scope: workspaceScope,
+          files: [],
+          resolutionOnly: true,
+          preferredTargets,
+        });
+      }
+    } catch (failure) {
+      if (!sameScope()) return;
+      const unfinished = (status: 'aborted' | 'not-started') =>
+        pendingSources
+          .filter(
+            (entry) =>
+              !results.some((row) => row.source === entry.source && row.name === entry.name),
+          )
+          .map((entry): ImportResult => ({ ...entry, status }));
+      if (controller.signal.aborted) {
+        setImportResults([...results, ...unfinished('aborted')]);
+        return;
+      }
+      const reason =
+        failure instanceof Error ? failure.message : 'Import konnte nicht vorbereitet werden.';
+      const source = failure instanceof ImportStructureError ? failure.source : 'Importprüfung';
+      setImportResults([
+        { source, name: source, status: 'failed', reason },
+        ...results,
+        ...(failure instanceof ImportStructureError ? failure.entries : []),
+        ...unfinished('not-started').filter((entry) => entry.source !== source),
+      ]);
+    } finally {
+      if (archiveController.current === controller) {
+        setImportController(null);
+        archiveController.current = null;
+        archiveBusyRef.current = false;
+        setArchiveBusy(false);
+      }
+    }
+  }
+
+  const reportTranscriptImport: ReportTranscriptImport = (file, outcomes) => {
+    if (workspaceScope.aborted || workspaceScopeRef.current !== workspaceScope) return;
+    const origin = importOrigins.current.get(file) ?? { source: file.name, name: file.name };
+    setImportResults((previous) => [
+      ...previous.filter(
+        (row) =>
+          !(row.source === origin.source && row.name === origin.name && row.awaitingConfirmation),
+      ),
+      ...outcomes.map((outcome): ImportResult => ({
+        ...outcome,
+        source: origin.source,
+        name: outcome.name === file.name ? origin.name : origin.name + ' → ' + outcome.name,
+      })),
+    ]);
+  };
+
+  function resolveTranscriptImport(id: string, status: ImportOutcome['status'], reason: string) {
+    if (workspaceScope.aborted || workspaceScopeRef.current !== workspaceScope) return;
+    setImportResults((rows) =>
+      rows.map((row) => (row.transcriptId === id ? { ...row, status, reason } : row)),
+    );
+    return importResults.some((row) => row.transcriptId === id);
+  }
+
+  function closeTranscriptImport() {
+    setPendingImportFocus(null);
+    setImportRejection('');
+    setPendingImportFiles(null);
+    setImportResults((rows) =>
+      rows.map((row) =>
+        row.awaitingConfirmation
+          ? {
+              ...row,
+              status: 'aborted',
+              reason: 'Dialog vor dem Import geschlossen.',
+              awaitingConfirmation: false,
+            }
+          : row,
+      ),
+    );
+  }
+
+  async function downloadDocuments(topicId?: TopicId, documentId?: string) {
+    if (archiveBusyRef.current) {
+      workspace.setMessage('Ein Import oder Download wird bereits verarbeitet.');
+      return;
+    }
+    const selected = workspace.visible.filter((item) =>
+      documentId ? item.id === documentId : workspace.selected.includes(item.id),
+    );
+    if (topicId === undefined && !selected.length) return;
+    if (topicId === undefined && selected.length > documentActionLimit) {
+      workspace.setMessage('Für einen ZIP-Export sind höchstens 100 Dokumente zulässig.');
+      return;
+    }
+    const controller = new AbortController();
+    archiveController.current = controller;
+    archiveBusyRef.current = true;
+    setArchiveBusy(true);
+    const signal = persistent
+      ? AbortSignal.any([controller.signal, persistent.searchSource.session])
+      : controller.signal;
+    try {
+      signal.throwIfAborted();
+      const topicArchive =
+        topicId === undefined
+          ? null
+          : persistent
+            ? await collectPersistentTopicArchive(persistent.searchSource.api, topicId, signal)
+            : collectDemoTopicArchive(topics, workspace.documents, topicId);
+      const exportDocuments = topicArchive?.documents ?? selected;
+      if (!exportDocuments.length) {
+        workspace.setMessage(
+          'Dieses Thema einschließlich seiner Unterthemen enthält keine Dokumente.',
+        );
+        return;
+      }
+      if (!topicArchive && exportDocuments.length === 1) {
+        const document = exportDocuments[0];
+        if (!document.fileName)
+          throw new Error('Für das ausgewählte Dokument fehlt der Dateiname.');
+        const pdf = await readDocumentPdf(document, signal);
+        signal.throwIfAborted();
+        showDownloadedBlob(pdf, document.fileName);
+        workspace.setMessage('PDF-Download vorbereitet.');
+      } else {
+        const { createDocumentArchive } = await import('./features/documents/documentArchive');
+        const sources = prepareArchiveExportSources(
+          exportDocuments,
+          topicArchive?.topics ?? topics,
+          tags,
+          persistent ? { api: persistent.searchSource.api } : undefined,
+          signal,
+        );
+        const { blob, renames } = await createDocumentArchive(sources, signal);
+        signal.throwIfAborted();
+        showDownloadedBlob(blob, archiveDownloadName(topicArchive?.topic.name ?? 'Auswahl'));
+        workspace.setMessage(
+          [
+            'ZIP-Export vorbereitet.',
+            ...renames.map(({ original, exported }) => `${original} → ${exported}`),
+          ].join(' '),
+        );
+      }
+    } catch (failure) {
+      if (!signal.aborted)
+        workspace.setMessage(
+          failure instanceof Error
+            ? failure.message
+            : 'Der Download konnte nicht vorbereitet werden.',
+        );
+    } finally {
+      if (archiveController.current === controller) {
+        archiveController.current = null;
+        archiveBusyRef.current = false;
+        setArchiveBusy(false);
+      }
+    }
+  }
+
+  useLayoutEffect(() => {
+    importRef.current = (files) => {
+      if (files.length) void importFiles(files);
     };
   });
   useEffect(() => {
@@ -262,6 +792,7 @@ export function App({
     }
     function drop(event: DragEvent) {
       if (!isFiles(event)) return;
+      if (event.target instanceof Element && event.target.closest('[data-transcript-drop]')) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.target instanceof Element && event.target.closest('[data-trash-drop-target]'))
@@ -286,9 +817,30 @@ export function App({
       setDropNavigation({ id });
     },
     navigationRevision,
+    isPersistent,
   );
   function moveToTrash(items: { id: string; etag?: string }[]) {
-    if (!persistent || persistent.busy || trashBusyRef.current) return;
+    if (persistent?.busy || trashBusyRef.current || workspaceScope.aborted) return;
+    if (items.length > trashActionLimit) {
+      workspace.setMessage(trashLimitMessage);
+      return;
+    }
+    if (!persistent) {
+      const ids = items.map(({ id }) => id);
+      if (!ids.some((id) => documents.some((doc) => doc.id === id))) return;
+      for (const id of ids)
+        transferChannel.current?.postMessage({
+          kind: 'document-unavailable',
+          owner,
+          documentId: id,
+        });
+      if (viewer && ids.includes(viewer.id)) setViewer(null);
+      // Stop an in-progress export from publishing a previously captured document.
+      if (!importController) archiveController.current?.abort();
+      workspace.changeDemoTrash('demo-trash', ids);
+      return;
+    }
+    setPersistentTrashCount(null);
     void persistent.trashDocuments(items).then((result) => {
       if (!result) return;
       workspace.clear();
@@ -296,6 +848,37 @@ export function App({
         `${result.changed} Dokumente im Papierkorb.${result.failed.length ? ` ${result.failed.length} nicht bestätigt.` : ''}`,
       );
     });
+  }
+  function resetDemo() {
+    if (
+      persistent ||
+      !window.confirm('Demo-Daten neu laden? Lokale Änderungen und Importe gehen verloren.')
+    )
+      return;
+    transferChannel.current?.postMessage({ kind: 'document-unavailable', owner });
+    demoSession.abort();
+    archiveController.current?.abort();
+    pendingAcks.current = [];
+    pendingRequests.current = [];
+    pendingMetadata.current = [];
+    previousTopics.current.clear();
+    setOwner(crypto.randomUUID());
+    setDemoSession(new AbortController());
+    navigationRevision.current++;
+    drag.cancel();
+    documentDrag.cancel();
+    setDropNavigation(null);
+    setTopics(initialTopics);
+    setSelectedTopicId(initialDocuments[0]?.topicId ?? 'unassigned');
+    search.setCriteria(emptySearch);
+    search.setFilterOpen(false);
+    setViewer(null);
+    setTrashOpen(false);
+    setTrashConfirmation(false);
+    setDialog(null);
+    setDialogError('');
+    setTagDialog(null);
+    setImportRejection('');
   }
   function navigate(id: TopicId) {
     navigationRevision.current++;
@@ -312,7 +895,9 @@ export function App({
   const dialogTopic =
     dialog && 'id' in dialog ? topics.find((topic) => topic.id === dialog.id) : undefined;
   const deleteReason =
-    dialog?.kind === 'delete' ? topicDeleteBlockReason(topics, documents, dialog.id) : null;
+    dialog?.kind === 'delete'
+      ? topicDeleteBlockReason(topics, [...documents, ...demoTrash], dialog.id)
+      : null;
 
   function openDocument(id: string, forceTab = false) {
     const doc = workspace.visible.find((item) => item.id === id);
@@ -341,6 +926,11 @@ export function App({
     setViewer({ id, ids: workspace.visible.map((item) => item.id), hits });
   }
   function openTags(next: TagDialogState) {
+    const problem = next.kind === 'picker' ? documentBatchError(next.ids.length) : '';
+    if (problem) {
+      workspace.setMessage(problem);
+      return;
+    }
     navigationRevision.current++;
     returnFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -352,6 +942,11 @@ export function App({
     setTagDialog(null);
   }
   function openDialog(next: TopicDialogState) {
+    const problem = next.kind === 'documents' ? documentBatchError(next.ids.length) : '';
+    if (problem) {
+      workspace.setMessage(problem);
+      return;
+    }
     navigationRevision.current++;
     setDialogError('');
     returnFocus.current =
@@ -380,9 +975,14 @@ export function App({
     if (dialog || tagDialog || viewer || pendingImportFiles || !restoreFocus.current) return;
     restoreFocus.current = false;
     const previous = returnFocus.current;
-    if (previous?.isConnected && !previous.closest('[inert]')) {
+    if (
+      previous !== document.body &&
+      previous?.isConnected &&
+      !previous.matches(':disabled') &&
+      !previous.closest('[inert]')
+    ) {
       previous.focus();
-      return;
+      if (document.activeElement === previous) return;
     }
     const target = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-topic-id]')).find(
       (item) => item.dataset.topicId === fallbackFocus.current,
@@ -423,6 +1023,11 @@ export function App({
   }
   function submit(value: string) {
     if (!dialog) return;
+    const problem = dialog.kind === 'documents' ? documentBatchError(dialog.ids.length) : '';
+    if (problem) {
+      setDialogError(problem);
+      return;
+    }
     if (persistent) {
       if (persistent.busy) return;
       const action = dialog;
@@ -485,7 +1090,7 @@ export function App({
       if (!moveTopic(dialog.id, value || null)) return;
       fallbackFocus.current = value || 'unassigned';
     } else {
-      const reason = topicDeleteBlockReason(topics, documents, dialog.id);
+      const reason = topicDeleteBlockReason(topics, [...documents, ...demoTrash], dialog.id);
       if (reason || !dialogTopic) {
         setDialogError(reason ?? 'Dieses Thema existiert nicht mehr.');
         return;
@@ -516,14 +1121,15 @@ export function App({
       visibleIds={workspace.visible.map((doc) => doc.id)}
       onAssign={(ids, id, on) => workspace.setTag(ids, id, on)}
       onSave={(tag, mode, selected) => {
+        const problem = selected ? documentBatchError(selected.length) : '';
+        if (problem) {
+          workspace.setMessage(problem);
+          return Promise.resolve(false);
+        }
         if (persistent) {
           return persistent.saveTag(tag, mode, selected);
         }
-        setTags((previous) =>
-          previous.some((item) => item.id === tag.id)
-            ? previous.map((item) => (item.id === tag.id ? tag : item))
-            : [...previous, tag],
-        );
+        workspace.saveLocalTag(tag);
         if (selected)
           workspace.setTag(
             selected.map(({ id }) => id),
@@ -543,7 +1149,7 @@ export function App({
             return deleted;
           });
         }
-        setTags((previous) => previous.filter((item) => item.id !== id));
+        workspace.deleteLocalTag(id);
         workspace.removeTag(id);
         search.setCriteria((previous) => ({
           ...previous,
@@ -559,20 +1165,49 @@ export function App({
   const movedCount = workspace.undo?.size ?? 0;
   const moveNotice =
     movedCount === 1 ? '1 Dokument verschoben' : `${movedCount} Dokumente verschoben`;
+  const importReport =
+    importResults.length > 0 ? (
+      <ImportReport
+        onClose={() => setImportResults([])}
+        onReview={
+          pendingImportFiles
+            ? undefined
+            : () => {
+                if (archiveBusyRef.current) return;
+                setPendingImportFocus(
+                  document.activeElement instanceof HTMLElement ? document.activeElement : null,
+                );
+                setPendingImport({
+                  scope: workspaceScope,
+                  files: [],
+                  resolutionOnly: true,
+                  preferredTargets: importPreferredTargets,
+                });
+              }
+        }
+        results={importResults.map((row) =>
+          row.transcriptId
+            ? { ...row, ...workspace.transcriptImportStatuses?.get(row.transcriptId) }
+            : row,
+        )}
+      />
+    ) : null;
   return (
     <AppShell
       nestedModalOpen={trashConfirmation}
       onImport={(files) => importRef.current(Array.from(files))}
-      onTranscriptImport={
-        persistent
-          ? () => {
-              setPendingImportFocus(
-                document.activeElement instanceof HTMLElement ? document.activeElement : null,
-              );
-              setPendingImportFiles([]);
-            }
-          : undefined
-      }
+      onTranscriptImport={() => {
+        if (archiveBusyRef.current) {
+          workspace.setMessage('Bitte warte, bis die PDFs verarbeitet sind.');
+          return;
+        }
+        setImportRejection('');
+        setPendingImportFocus(
+          document.activeElement instanceof HTMLElement ? document.activeElement : null,
+        );
+        setPendingImportFiles([]);
+      }}
+      onDemoReset={persistent ? undefined : resetDemo}
       showPrototype={!persistent}
       accountActions={accountActions}
       tags={tags}
@@ -583,19 +1218,58 @@ export function App({
         (persistent && pendingImportFiles && (
           <PendingTranscriptDialog
             workspace={persistent}
+            preferredTargets={pendingImport?.preferredTargets ?? importPreferredTargets}
+            onImportResolved={resolveTranscriptImport}
+            rejection={importRejection}
             initialFiles={pendingImportFiles}
-            initialProcessing={mixedImportBusy}
+            resolutionOnly={pendingImport?.resolutionOnly ?? false}
+            report={importReport}
+            onImportResult={reportTranscriptImport}
+            onProcessFiles={(files) => {
+              returnFocus.current = pendingImportFocus;
+              fallbackFocus.current = selectedTopicId;
+              restoreFocus.current = true;
+              void importFiles(files, true);
+            }}
             onClose={() => {
               returnFocus.current = pendingImportFocus;
               fallbackFocus.current = selectedTopicId;
               restoreFocus.current = true;
-              setPendingImportFocus(null);
-              setPendingImportFiles(null);
+              closeTranscriptImport();
+            }}
+          />
+        )) ||
+        (!persistent && pendingImportFiles && (
+          <DemoTranscriptDialog
+            documents={documents}
+            initialFiles={pendingImportFiles}
+            resolutionOnly={pendingImport?.resolutionOnly ?? false}
+            pending={workspace.pendingTranscripts ?? []}
+            addPending={workspace.addPendingTranscripts}
+            removePending={workspace.removePendingTranscript}
+            pendingNotice={workspace.pendingNotice ?? ''}
+            assignPending={workspace.assignPendingTranscript}
+            scopeKey={workspaceScope}
+            rejection={importRejection}
+            report={importReport}
+            onImportResult={reportTranscriptImport}
+            onProcessFiles={(files) => {
+              returnFocus.current = pendingImportFocus;
+              fallbackFocus.current = selectedTopicId;
+              restoreFocus.current = true;
+              void importFiles(files, true);
+            }}
+            onClose={() => {
+              returnFocus.current = pendingImportFocus;
+              fallbackFocus.current = selectedTopicId;
+              restoreFocus.current = true;
+              closeTranscriptImport();
             }}
           />
         )) ||
         (viewer && (
           <DocumentViewer
+            downloadScope={workspaceScope}
             owner={owner}
             initialPage={
               persistent && new URLSearchParams(window.location.search).get('viewer') === 'tab'
@@ -623,6 +1297,9 @@ export function App({
             transcriptSource={persistent?.searchSource}
             onTranscriptChanged={persistent?.transcriptChanged}
             onEditTranscript={workspace.editTranscript}
+            onSaveMetadata={workspace.saveMetadata}
+            metadataSaveError={persistent?.error}
+            metadataUnavailable={persistent?.busy}
             onMoveTopic={(id, topicId) => workspace.move([id], topicId)}
             session={viewer}
             documents={documents}
@@ -651,60 +1328,81 @@ export function App({
           <div inert={trashBusy}>
             <TopicTree
               topics={topics}
-              selectedTopicId={selectedTopicId}
+              selectedTopicId={trashOpen ? '' : selectedTopicId}
               onSelect={(id) => {
                 if (trashBusyRef.current) return;
                 setTrashOpen(false);
-                navigate(id);
+                if (!trashOpen || id !== selectedTopicId) navigate(id);
+                else navigationRevision.current++;
               }}
               documentTopicIds={documentTopicIds}
               onNew={(id) => openDialog({ kind: 'new', parentId: id })}
               onRename={(id) => openDialog({ kind: 'rename', id })}
               onDelete={(id) => openDialog({ kind: 'delete', id })}
               onMoveDialog={(id) => openDialog({ kind: 'move', id })}
+              onDownload={(id) => void downloadDocuments(id)}
+              downloadBusy={archiveBusy || persistent?.busy}
               documentDrag={documentDrag}
               dropNavigation={dropNavigation}
               drag={drag}
             />
-            {persistent && (
-              <button
-                type="button"
-                data-trash-drop-target
-                className={documentDrag.trashTarget ? styles.trashDrop : undefined}
-                onDragOver={(event) => {
-                  if (
-                    documentDrag.overTrash(
-                      event.dataTransfer,
-                      !persistent.busy && !trashBusyRef.current && !trashOpen,
-                    )
-                  ) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    event.dataTransfer.dropEffect = 'move';
-                  }
-                }}
-                onDragLeave={documentDrag.leaveTrash}
-                onDrop={(event) => {
+            <button
+              type="button"
+              data-trash-drop-target
+              className={trashStyles.navigation}
+              aria-label="Papierkorb"
+              aria-describedby="trash-navigation-count"
+              aria-current={trashOpen ? 'page' : undefined}
+              data-filled={trashCount !== null && trashCount > 0}
+              data-drop-active={documentDrag.trashTarget}
+              title={
+                persistent && trashCount !== null && !trashOpen
+                  ? `Zuletzt bestätigt: ${trashCountLabel}`
+                  : trashCountLabel
+              }
+              onDragOver={(event) => {
+                if (
+                  documentDrag.overTrash(
+                    event.dataTransfer,
+                    !persistent?.busy && !trashBusyRef.current && !trashOpen,
+                  )
+                ) {
                   event.preventDefault();
                   event.stopPropagation();
-                  documentDrag.dropTrash(
-                    event.dataTransfer,
-                    !persistent.busy && !trashBusyRef.current && !trashOpen,
-                    moveToTrash,
-                  );
-                }}
-                onClick={() => {
-                  workspace.clear();
-                  setTrashOpen(true);
-                }}
-              >
-                Papierkorb
-              </button>
-            )}
+                  event.dataTransfer.dropEffect = 'move';
+                }
+              }}
+              onDragLeave={documentDrag.leaveTrash}
+              onDrop={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                documentDrag.dropTrash(
+                  event.dataTransfer,
+                  !persistent?.busy && !trashBusyRef.current && !trashOpen,
+                  moveToTrash,
+                );
+              }}
+              onClick={() => {
+                navigationRevision.current++;
+                setTrashOpen(true);
+              }}
+            >
+              <Icon name="trash" />
+              <span>Papierkorb</span>
+              <span className={trashStyles.navigationCount} aria-hidden="true">
+                {trashCount ?? '?'}
+              </span>
+              <span id="trash-navigation-count" className={trashStyles.visuallyHidden}>
+                {persistent && trashCount !== null && !trashOpen
+                  ? `Zuletzt bestätigt: ${trashCountLabel}`
+                  : trashCountLabel}
+              </span>
+            </button>
           </div>
         </Sidebar>
       }
     >
+      {!pendingImportFiles && importReport}
       {trashOpen && persistent ? (
         <TrashPanel
           api={persistent.searchSource.api}
@@ -713,12 +1411,21 @@ export function App({
             if (!trashBusyRef.current) setTrashOpen(false);
           }}
           onChanged={persistent.reload}
+          onCountChange={setPersistentTrashCount}
           onSessionChanged={persistent.searchSource.onSessionChanged}
           onConfirmChange={setTrashConfirmation}
           onBusyChange={(value) => {
             trashBusyRef.current = value;
             setTrashBusy(value);
           }}
+        />
+      ) : trashOpen ? (
+        <DemoTrashPanel
+          documents={demoTrash}
+          onClose={() => setTrashOpen(false)}
+          onConfirmChange={setTrashConfirmation}
+          onRestore={(ids) => workspace.changeDemoTrash('demo-restore', ids)}
+          onPurge={(ids) => workspace.changeDemoTrash('demo-purge', ids)}
         />
       ) : (
         <>
@@ -738,6 +1445,11 @@ export function App({
               .slice(0, -1)
               .map((topic) => ({ ...topic, name: topicDisplayName(topic, documentTopicIds) }))}
             onNavigate={navigate}
+            onSelectAll={
+              !workspace.selected.length && workspace.visible.length > 0
+                ? () => workspace.all(true)
+                : undefined
+            }
           />
           {search.active && (
             <div className={styles.searchResults}>
@@ -785,6 +1497,8 @@ export function App({
           )}
           <SelectionBar
             count={workspace.selected.length}
+            onDownload={() => void downloadDocuments()}
+            downloadBusy={archiveBusy}
             download={(() => {
               const doc = documents.find((item) => item.id === workspace.selected[0]);
               return workspace.selected.length === 1 && doc?.demoUrl && doc.fileName
@@ -792,7 +1506,6 @@ export function App({
                 : undefined;
             })()}
             hasDocuments={workspace.visible.length > 0}
-            onAll={() => workspace.all(true)}
             onClear={() => {
               returnFocus.current = null;
               fallbackFocus.current = selectedTopicId;
@@ -805,7 +1518,7 @@ export function App({
             onTags={() => openTags({ kind: 'picker', ids: workspace.selected })}
             onMove={() => openDialog({ kind: 'documents', ids: workspace.selected })}
             onTrash={
-              persistent && !persistent.busy
+              !persistent?.busy
                 ? () =>
                     moveToTrash(
                       workspace.visible
@@ -816,9 +1529,21 @@ export function App({
             }
           />
           <div className={styles.statusBar}>
+            {importController && (
+              <button
+                type="button"
+                onClick={() => {
+                  importController.abort();
+                  setImportController(null);
+                }}
+              >
+                Import abbrechen
+              </button>
+            )}
             <span role="status" aria-label="Statusmeldung" className={styles.notice}>
               {workspace.message}
             </span>
+
             {workspace.remoteSearch?.error && (
               <p role="alert">
                 {workspace.remoteSearch.error}{' '}
@@ -872,6 +1597,7 @@ export function App({
               <DocumentOverview
                 topics={topics}
                 onOpen={openDocument}
+                onDownload={(id) => void downloadDocuments(undefined, id)}
                 tags={tags}
                 onTags={(id) =>
                   openTags({

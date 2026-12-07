@@ -90,3 +90,9 @@ const invalidSearchScore: SearchItem['score'] = '1';
 const emptyHit: SearchItem['hit'] = null;
 const searchHit: SearchItem['hit'] = { page: 1, term: 'a' };
 void [searchCriteria, invalidSearchMode, searchScore, invalidSearchScore, emptyHit, searchHit];
+
+// The overview carries a compact aggregate status, not transcript pages.
+const knownTranscriptStatus: components['schemas']['DocumentDto']['transcriptStatus'] = 'edited';
+// @ts-expect-error only documented aggregate states are valid
+const invalidTranscriptStatus: components['schemas']['DocumentDto']['transcriptStatus'] = 'unknown';
+void [knownTranscriptStatus, invalidTranscriptStatus];

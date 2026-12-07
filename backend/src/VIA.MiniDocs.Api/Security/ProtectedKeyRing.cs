@@ -62,6 +62,18 @@ internal sealed class ConfiguredKeyRing : IDisposable
 
   internal bool AllowInitialCreation { get; }
 
+  // Do not call Protect during probes: readiness must not create or rotate keys.
+  internal bool IsReady()
+  {
+    var now = DateTimeOffset.UtcNow;
+    var certificate = certificates[0];
+    if (now < certificate.NotBefore.ToUniversalTime() || now >= certificate.NotAfter.ToUniversalTime())
+      return false;
+    var keys = Manager.GetAllKeys().Where(key => !key.IsRevoked).ToArray();
+    return keys.Any(key => key.ActivationDate <= now && now < key.ExpirationDate) &&
+        keys.All(key => key.CreateEncryptor() is not null);
+  }
+
   public void Dispose()
   {
     protectorServices.Dispose();

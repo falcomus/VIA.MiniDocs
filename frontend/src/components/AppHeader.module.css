@@ -2,38 +2,42 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
-  padding: 10px 16px;
+  gap: 12px;
+  padding: 6px 16px;
   background: var(--panel);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 2px solid var(--accent);
+  font-size: 14px;
   z-index: 5;
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 228px;
   flex: none;
 }
 .logo {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
+  flex: none;
   border-radius: 8px;
   background: var(--accent);
   color: #fff;
   display: grid;
   place-items: center;
   font-weight: 700;
-  font-size: 13px;
+  font-size: 18px;
   letter-spacing: -0.02em;
 }
 .brand b {
-  font-size: 16.5px;
+  display: block;
+  font-size: 17px;
+  line-height: 1.15;
   letter-spacing: -0.01em;
 }
 .brand small {
   display: block;
   color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.1;
+  font-size: 11px;
+  line-height: 1.15;
 }

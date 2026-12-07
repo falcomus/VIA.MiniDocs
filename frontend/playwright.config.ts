@@ -1,5 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
+const browser = process.env.MINIDOCS_E2E_BROWSER ?? 'chromium';
+if (!['chromium', 'firefox', 'chrome', 'msedge'].includes(browser))
+  throw new Error('MINIDOCS_E2E_BROWSER must be chromium, firefox, chrome or msedge.');
+
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.pw.ts',
@@ -11,7 +15,8 @@ export default defineConfig({
   updateSnapshots: 'none',
   snapshotPathTemplate: '{testDir}/reference/{platform}/{arg}{ext}',
   use: {
-    browserName: 'chromium',
+    browserName: browser === 'firefox' ? 'firefox' : 'chromium',
+    channel: browser === 'chrome' || browser === 'msedge' ? browser : undefined,
     viewport: { width: 1440, height: 1000 },
     deviceScaleFactor: 1,
     locale: 'de-DE',

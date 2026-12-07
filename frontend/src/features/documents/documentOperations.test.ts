@@ -3,6 +3,7 @@ import { demoTopics } from '../topics/demoTopics';
 import { demoDocuments } from './demoDocuments';
 import { documentReducer, sortDocuments } from './documentOperations';
 import type { DocumentState } from './documentOperations';
+import { defaultTagColor, tagPalette } from './tags';
 const initial: DocumentState = {
   documents: demoDocuments,
   selected: [],
@@ -81,7 +82,11 @@ it.each([
   const result = documentReducer(initial, { type: 'move', ids, target, topics: demoTopics });
   expect(result.documents).toBe(initial.documents);
   expect(result.undo).toBeNull();
-  expect(result.message).toContain('nicht dorthin');
+  if (ids.length === 0) {
+    expect(result.message).toBe('Bitte mindestens ein Dokument auswählen.');
+  } else {
+    expect(result.message).toContain('nicht dorthin');
+  }
 });
 it('nutzt bei nachfolgenden Aktionen den aktuellen Dokumentzustand', () => {
   const a = documentReducer(initial, {
@@ -97,4 +102,68 @@ it('nutzt bei nachfolgenden Aktionen den aktuellen Dokumentzustand', () => {
     topics: demoTopics,
   });
   expect(b.undo?.get('demo-1')).toBe('beta');
+});
+
+it.each([0, 1, 100, 101])('begrenzt Demo-Papierkorbaktionen bei %i Dokumenten atomar', (count) => {
+  const documents = Array.from({ length: 101 }, (_, index) => ({
+    ...demoDocuments[0],
+    id: `trash-${index}`,
+  }));
+  const ids = documents.slice(0, count).map(({ id }) => id);
+  const start = { ...initial, documents };
+  const trashed = documentReducer(start, { type: 'demo-trash', ids });
+  const expected = count > 100 ? 0 : count;
+  expect(trashed.documents).toHaveLength(documents.length - expected);
+  expect(trashed.trashed ?? []).toHaveLength(expected);
+  if (count > 100) expect(trashed.message).toContain('höchstens 100');
+  const allTrashed = { ...initial, documents: [], trashed: documents };
+  const restored = documentReducer(allTrashed, { type: 'demo-restore', ids });
+  expect(restored.documents).toHaveLength(expected);
+  expect(restored.trashed).toHaveLength(documents.length - expected);
+  const purged = documentReducer(allTrashed, { type: 'demo-purge', ids });
+  expect(purged.trashed).toHaveLength(documents.length - expected);
+  expect(allTrashed.trashed).toHaveLength(101);
+});
+
+it('vergibt zwölf Importfarben zyklisch und behält bestehende individuelle Farben', () => {
+  const existing = { id: 'existing', name: 'Bestand', description: '', color: '#123456' };
+  const doc = { ...demoDocuments[0], fileName: 'palette.pdf', transcript: null, pages: 1 };
+  const names = Array.from({ length: 13 }, (_, index) => `Import ${index}`);
+  const entry = {
+    fileName: doc.fileName,
+    sourceName: 'palette.md',
+    meta: { date: null, title: null, topic: null, tags: ['Bestand', ...names].join('; ') },
+    pages: [{ page: 1, text: 'Transkript' }],
+  };
+  const result = documentReducer(
+    { ...initial, documents: [doc], demoTags: [existing] },
+    { type: 'pending-add', entries: [entry], tags: [existing] },
+  );
+  expect(new Set(tagPalette.map(({ color }) => color)).size).toBe(12);
+  expect(result.demoTags).toHaveLength(14);
+  expect(result.demoTags?.[0]).toBe(existing);
+  expect(result.demoTags?.slice(1).map(({ color }) => color)).toEqual(
+    names.map((_, index) => defaultTagColor(index + 1)),
+  );
+  expect(defaultTagColor(12)).toBe(defaultTagColor(0));
+  expect(result.documents[0].tagIds).toContain(existing.id);
+});
+
+it.each([0, 1, 100, 101])('verschiebt und revidiert %i Dokumente ohne Teilbatch', (count) => {
+  const documents = Array.from({ length: count }, (_, i) => ({
+    ...demoDocuments[0], id: `batch-${i}`, topicId: 'unassigned',
+  }));
+  const original = { ...initial, documents, selected: documents.map((doc) => doc.id) };
+  const moved = documentReducer(original, {
+    type: 'move', ids: original.selected, target: 'beta', topics: demoTopics,
+  });
+  if (count === 0 || count > 100) {
+    expect(moved.documents).toBe(documents);
+    expect(moved.undo).toBeNull();
+    expect(moved.message).toMatch(/Bitte/);
+  } else {
+    expect(moved.documents.every((doc) => doc.topicId === 'beta')).toBe(true);
+    expect(moved.undo?.size).toBe(count);
+    expect(documentReducer(moved, { type: 'undo', topics: demoTopics }).documents).toEqual(documents);
+  }
 });

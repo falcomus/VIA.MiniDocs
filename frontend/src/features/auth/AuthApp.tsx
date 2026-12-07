@@ -4,6 +4,7 @@ import { AdminPanel } from './AdminPanel';
 import { ApiClient, ApiError, errorMessage } from './api';
 import type { Login, Registration, Session } from './api';
 import { AppHeader } from '../../components/AppHeader';
+import { Icon } from '../../components/Icon';
 import styles from './AuthApp.module.css';
 import { clearUploadRecovery, uploadScope } from '../documents/uploadRecovery';
 
@@ -346,17 +347,20 @@ export function AuthApp() {
     !showAdministration
   ) {
     const actions = (
-      <>
+      <div className={styles.headerAccount}>
         {session.roles.includes('ADMINISTRATOR') && (
           <button type="button" onClick={() => setShowAdministration(true)}>
             Administration
           </button>
         )}
-        <span className={styles.accountName}>{session.displayName}</span>
-        <button type="button" disabled={busy} onClick={() => void logout()}>
-          Abmelden
+        <span className={styles.accountName}>
+          <Icon name="user" />
+          {session.displayName}
+        </span>
+        <button className={styles.logout} type="button" disabled={busy} onClick={() => void logout()}>
+          <Icon name="logout" /> Abmelden
         </button>
-      </>
+      </div>
     );
     return (
       <>
@@ -385,7 +389,7 @@ export function AuthApp() {
 
   return (
     <main className={styles.page}>
-      <AppHeader subtitle="VIA.MiniDocs">
+      <AppHeader subtitle="Notizen-Archiv">
         <label className={styles.theme}>
           Darstellung{' '}
           <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>

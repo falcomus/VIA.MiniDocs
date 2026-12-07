@@ -3,9 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { App } from '../../App';
 import { DocumentList } from './DocumentList';
+import { DocumentGrid } from './DocumentGrid';
 import { demoDocuments } from './demoDocuments';
 import { formatDocumentDate } from './documentDate';
 import { TagChips } from './TagChips';
+import { hasRedundantPdfFilename } from './documentDisplay';
 it.each([null, '', 'bad', '2026-02-30', '2026-13-01'])(
   'zeigt für ungültiges Datum %s einen Platzhalter',
   (date) => expect(formatDocumentDate(date)).toBe('ohne Datum'),
@@ -32,14 +34,39 @@ it('trennt Kachelsteuerung und Vorschau und erhält Checkboxauswahl und Öffnen'
   await user.dblClick(within(card).getByTitle('Besprechungsnotizen – Eingang'));
   expect(screen.getByRole('dialog')).toBeInTheDocument();
 });
-it('zeigt Tagfarbe nur am Punkt und behält lange Bezeichnungen', () => {
+it('übergibt die unveränderte Tagfarbe für die Darstellung und behält lange Bezeichnungen', () => {
   const tags = [
     { id: 'long', name: 'Sehr lange Tagbezeichnung', color: '#ff0000', description: '' },
   ];
   render(<TagChips ids={['long']} tags={tags} />);
   const chip = screen.getByText('Sehr lange Tagbezeichnung');
   expect(chip.style.borderColor).toBe('');
+  expect(chip.style.getPropertyValue('--tag-color')).toBe('#ff0000');
   expect(chip.firstElementChild).toHaveStyle({ backgroundColor: '#ff0000' });
+  expect(chip.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+});
+it.each([
+  { name: 'Liste', View: DocumentList },
+  { name: 'Kacheln', View: DocumentGrid },
+])('unterdrückt nur identische PDF-Dateinamen auch bei persistenten Metadaten ($name)', ({ View }) => {
+  const document = {
+    ...demoDocuments[0],
+    title: 'Bericht',
+    fileName: 'Bericht.PDF',
+    metadataOnly: true,
+    demoUrl: undefined,
+  };
+  expect(hasRedundantPdfFilename(document)).toBe(true);
+  expect(hasRedundantPdfFilename({ ...document, fileName: 'Anders.pdf' })).toBe(false);
+  expect(hasRedundantPdfFilename({ ...document, fileName: 'Bericht' })).toBe(false);
+  expect(hasRedundantPdfFilename({ ...document, fileName: undefined })).toBe(false);
+  const props = { folders: [], folderCounts: new Map(), onNavigate: () => {} };
+  const { rerender } = render(<View {...props} documents={[document]} />);
+  expect(screen.getByText('Bericht')).toBeInTheDocument();
+  expect(screen.queryByText('Bericht.PDF')).not.toBeInTheDocument();
+  expect(screen.getByTitle('Bericht.PDF')).toBeInTheDocument();
+  rerender(<View {...props} documents={[{ ...document, fileName: 'Anders.pdf' }]} />);
+  expect(screen.getByText(/Anders\.pdf/)).toBeInTheDocument();
 });
 it('zeigt Dateiname, Typ, Tags und bearbeiteten Transkriptstatus in Originalspalten', () => {
   render(

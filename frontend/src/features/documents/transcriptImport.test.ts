@@ -2,6 +2,41 @@ import { describe, expect, it } from 'vitest';
 import { parseTranscriptImport } from './transcriptImport';
 
 describe('KU-Transkriptdatei', () => {
+  it('liest die versionierte Erweiterung ohne Verlust von Leerraum und Steuerzeilen', () => {
+    const text =
+      '<!-- VIA.MiniDocs transcript-format: 1 -->\n# Beispiel.pdf\n{"date":null,"topic":"Thema","title":"Titel","tags":"A; B"}\n## Seite 1\n"  Inhalt\\n# Überschrift\\n  "';
+    const result = parseTranscriptImport(text, 'Transkripte.md');
+    expect(result[0].pages).toEqual([{ page: 1, text: '  Inhalt\n# Überschrift\n  ' }]);
+    expect(result[0].meta.topic).toBe('Thema');
+  });
+  it('verweigert unbekannte Versionen und fehlerhafte Metadaten', () => {
+    expect(() =>
+      parseTranscriptImport(
+        '<!-- VIA.MiniDocs transcript-format: 2 -->\n# A.pdf\n## Seite 1\nText',
+        'x.md',
+      ),
+    ).toThrow();
+    expect(() =>
+      parseTranscriptImport(
+        '<!-- VIA.MiniDocs transcript-format: 1 -->\n# A.pdf\n{"date":null,"topic":null,"title":null,"tags":null,"extra":1}\n## Seite 1\n"Text"',
+        'x.md',
+      ),
+    ).toThrow();
+  });
+  it('weist doppelte JSON-Schlüssel und nicht gepaarte Surrogatzeichen zurück', () => {
+    expect(() =>
+      parseTranscriptImport(
+        '<!-- VIA.MiniDocs transcript-format: 1 -->\n# A.pdf\n{"date":null,"topic":null,"title":null,"tags":null,"tags":"x"}\n## Seite 1\n"Text"',
+        'x.md',
+      ),
+    ).toThrow();
+    expect(() =>
+      parseTranscriptImport(
+        '<!-- VIA.MiniDocs transcript-format: 1 -->\n# A.pdf\n{"date":null,"topic":null,"title":null,"tags":null}\n## Seite 1\n"\\ud800"',
+        'x.md',
+      ),
+    ).toThrow();
+  });
   it('liest mehrere PDF-Blöcke, Metadaten und Seiten mit normalisierten Zeilenumbrüchen', () => {
     expect(
       parseTranscriptImport(

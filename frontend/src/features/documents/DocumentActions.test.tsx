@@ -36,3 +36,35 @@ it('bietet für ein Demo-PDF den Originalnamen in Karten- und Auswahlaktion an',
   }
   expect(screen.getAllByRole('link', { name: /Herunterladen/ })).toHaveLength(2);
 });
+
+it('bietet für Mehrfachauswahl den ZIP-Export an und sperrt ihn während der Vorbereitung', () => {
+  const onDownload = vi.fn();
+  const { rerender } = render(
+    <SelectionBar
+      count={2}
+      hasDocuments
+      onAll={vi.fn()}
+      onClear={vi.fn()}
+      onMove={vi.fn()}
+      onTags={vi.fn()}
+      onOpen={vi.fn()}
+      onDownload={onDownload}
+      downloadBusy
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Wird vorbereitet …' })).toBeDisabled();
+  rerender(
+    <SelectionBar
+      count={2}
+      hasDocuments
+      onAll={vi.fn()}
+      onClear={vi.fn()}
+      onMove={vi.fn()}
+      onTags={vi.fn()}
+      onOpen={vi.fn()}
+      onDownload={onDownload}
+    />,
+  );
+  screen.getByRole('button', { name: 'Als ZIP herunterladen' }).click();
+  expect(onDownload).toHaveBeenCalledOnce();
+});

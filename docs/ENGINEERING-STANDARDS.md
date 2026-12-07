@@ -1,6 +1,6 @@
 # Engineering-Standards
 
-Diese Standards ergänzen [AGENTS.md](../AGENTS.md), die [Architektur](ARCHITECTURE.md) und die [Definition of Done](DEFINITION-OF-DONE.md). Der [Qualitätsaudit](architecture/REACT-QUALITY-REVIEW.md) dokumentiert historische Befunde und Vorschläge; aktuelle Aufgaben stehen in den Tickets. Das lokale KU-Original bleibt für Funktion, Bedienkonzept und Grundlayout verbindlich. Gezielt freigegebene Verbesserungen von Kontrast, Tiefe, Lesbarkeit und visueller Qualität sind zulässig; Abweichungen sind zu dokumentieren.
+Diese Standards ergänzen [AGENTS.md](../AGENTS.md), die [Architektur](ARCHITECTURE.md) und die [Definition of Done](DEFINITION-OF-DONE.md). Der [Qualitätsaudit](architecture/REACT-QUALITY-REVIEW.md) dokumentiert historische Befunde und Vorschläge; seit der Baseline-Freigabe vom 04.12.2026 stehen aktuelle Aufgaben im [Masterplan](MASTERPLAN.md). Das lokale KU-Original bleibt für Funktion, Bedienkonzept und Grundlayout verbindlich. Gezielt freigegebene Verbesserungen von Kontrast, Tiefe, Lesbarkeit und visueller Qualität sind zulässig; Abweichungen sind zu dokumentieren.
 
 ## React-Architektur und Zustand
 
@@ -63,9 +63,22 @@ Diese Standards ergänzen [AGENTS.md](../AGENTS.md), die [Architektur](ARCHITECT
 
 ## Automatische Frontend-Formatierung
 
-Prettier 3.10.1 ist als feste Entwicklungsabhängigkeit eingerichtet. `npm run format` schreibt die Formatierung, `npm run format:check` prüft sie ohne Änderungen und ist verbindlicher erster Schritt von `npm run check`. ESLint und Stylelint bleiben für Code-/CSS-Qualitätsregeln zuständig; es werden keine konkurrierenden Formatierungsplugins eingeführt.
+Prettier 3.10.1 bleibt als feste Entwicklungsabhängigkeit mit unveränderter Projektkonfiguration erhalten, ist jedoch ein optionales Werkzeug und kein verpflichtendes Quality-Gate. Chat ABC wertet deklarierte npm-Prüfskripte aus; deshalb entfallen die npm-Aliase `format` und `format:check` vollständig. Die freiwillige Nutzung erfolgt direkt über das lokal installierte Werkzeug, ohne Downloads oder Installationen. `npm run check` enthält unverändert Typecheck, ESLint, Stylelint, Vitest und den Vite-Build. ESLint und Stylelint bleiben für Code-/CSS-Qualitätsregeln zuständig; es werden keine konkurrierenden Formatierungsplugins eingeführt.
 
-Die Frontend-Konfiguration `.prettierrc.json` legt Single Quotes, 100 Zeichen Zielzeilenlänge und LF fest. Die bestehende `.editorconfig` liefert UTF-8 und zwei Leerzeichen Einrückung. Umfang: `src/**/*.{ts,tsx,css}`, Konfiguration und Einstieg im Frontendroot (`*.{js,ts,json,html}`) sowie `.prettierrc.json`. `.prettierignore` schließt Abhängigkeiten, Build-/Coverage-Ausgaben, Deklarationsdateien, Lockfile und lokale Originalreferenzen aus. Neue generierte Dateitypen müssen bei Bedarf ausdrücklich ergänzt werden. Dokumentation und Dateien außerhalb des Frontends gehören nicht zum Format-Script.
+Aus dem Frontend-Arbeitsverzeichnis (Windows/PowerShell):
+
+```powershell
+# Freiwillige, rein lesende Prüfung
+.\node_modules\.bin\prettier.cmd --check "src/**/*.{ts,tsx,css}" "*.{js,ts,json,html}" ".prettierrc.json"
+# Optionale Formatierung einer ausdrücklich ausgewählten Datei
+.\node_modules\.bin\prettier.cmd --write "src/App.tsx"
+# Optional: bisheriger vollständiger Frontend-Formatierungsumfang
+.\node_modules\.bin\prettier.cmd --write "src/**/*.{ts,tsx,css}" "*.{js,ts,json,html}" ".prettierrc.json"
+```
+
+Schreibende Formatierung über Chat ABC nur mit regulärer EXEC_SCRIPT-Freigabe; anschließend Diff und betroffenen Verifikationsumfang prüfen. Keine automatische Formatierung durch Chat ABC und keine separate Formatierung zwischen abhängigen Änderungspaketen.
+
+Die Frontend-Konfiguration `.prettierrc.json` legt Single Quotes, 100 Zeichen Zielzeilenlänge und LF fest. Die bestehende `.editorconfig` liefert UTF-8 und zwei Leerzeichen Einrückung. Umfang: `src/**/*.{ts,tsx,css}`, Konfiguration und Einstieg im Frontendroot (`*.{js,ts,json,html}`) sowie `.prettierrc.json`. `.prettierignore` schließt Abhängigkeiten, Build-/Coverage-Ausgaben, Deklarationsdateien, Lockfile und lokale Originalreferenzen aus. Neue generierte Dateitypen müssen bei Bedarf ausdrücklich ergänzt werden. Dokumentation und Dateien außerhalb des Frontends gehören nicht zum vorgesehenen Formatierungsumfang.
 
 Formatierungsänderungen und fachliche Änderungen in Reviews auseinanderhalten. Nach der einmaligen Einführung keine zusätzlichen Refactorings in Formatierungs-Diffs verstecken.
 

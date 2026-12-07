@@ -19,12 +19,70 @@
 .row {
   justify-content: space-between;
 }
+.headerAccount {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  max-width: 100%;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--toolbar-border);
+}
 .accountName {
-  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   max-width: 12rem;
   overflow-wrap: anywhere;
   color: var(--text);
+  font-size: 15px;
   font-weight: 600;
+}
+.headerAccount button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--toolbar-control-size);
+  padding: 0 12px;
+  border: 1px solid var(--toolbar-border);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+.headerAccount button > svg {
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+}
+.accountName > svg {
+  width: 30px;
+  height: 30px;
+  padding: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--selection-strong);
+  color: var(--selection-on-strong);
+}
+.headerAccount button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--accent-2);
+}
+.headerAccount .logout {
+  background: var(--accent);
+  color: var(--selection-on-strong);
+  border-color: var(--accent);
+}
+.headerAccount .logout:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.headerAccount button:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.headerAccount button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 .content {
   flex: 1;
@@ -170,7 +228,7 @@
 .form label {
   display: grid;
   gap: 4px;
-  font-size: 12.5px;
+  font-size: var(--ui-small-size);
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -179,7 +237,7 @@
   min-width: 0;
   max-width: 100%;
   padding: 4px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--dialog-border);
   border-radius: 6px;
   color: var(--text);
   background: var(--panel);
@@ -206,7 +264,8 @@
   color: #fff;
 }
 .page button.primary:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
   box-shadow: var(--shadow);
 }
 .page button:disabled {

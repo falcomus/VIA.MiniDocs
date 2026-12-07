@@ -2,21 +2,23 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 20px 8px;
-  padding: 6px 8px 6px 12px;
+  gap: 6px;
+  margin: 0 20px 4px;
+  padding: 4px 8px 4px 12px;
+  border: 1px solid transparent;
   border-radius: var(--r);
-  font-size: 13px;
-  min-height: 42px;
+  font-size: 14px;
 }
 .hint {
-  color: var(--muted);
+  color: var(--text-secondary);
   background: transparent;
-  border: 1px dashed var(--line);
+  padding-block: 0;
+  font-size: 14px;
 }
 .active {
-  background: var(--accent);
-  color: #fff;
+  background: var(--selection-strong);
+  border-color: var(--selection-edge);
+  color: var(--selection-on-strong);
 }
 .spacer {
   flex: 1;
@@ -25,31 +27,56 @@
 .bar a {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 28px;
-  font-size: 12.5px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
+  justify-content: center;
+  gap: 8px;
+  min-height: calc(var(--toolbar-control-size) - 2px);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border: 1px solid var(--toolbar-border);
   border-radius: var(--r);
   background: var(--panel);
+  color: var(--text);
   cursor: pointer;
   text-decoration: none;
 }
-.active button,
-.active a {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.25);
-  color: #fff;
+.bar button:hover:not(:disabled),
+.bar a:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent-2);
 }
-.active button:hover:not(:disabled),
+.active button:not(.trash),
+.active a {
+  background: color-mix(in srgb, var(--selection-strong) 90%, white);
+  border-color: color-mix(in srgb, var(--selection-strong) 55%, white);
+  color: var(--selection-on-strong);
+}
+.active button:not(.trash):hover:not(:disabled),
 .active a:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: color-mix(in srgb, var(--selection-strong) 94%, black);
+  border-color: var(--selection-on-strong);
+}
+.bar .trash {
+  color: var(--danger);
+}
+.bar .trash:hover:not(:disabled) {
+  border-color: var(--danger);
 }
 .bar button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
+.bar button:focus-visible,
+.bar a:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
 .active button:focus-visible,
 .active a:focus-visible {
-  outline-color: #fff;
+  outline-color: var(--selection-on-strong);
+}
+.bar button > svg,
+.bar a > svg {
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
 }

@@ -1,12 +1,14 @@
+import type { ImportOutcome } from './importResult';
 import type { DocumentSummary } from './document.types';
 import { readPdfPageCount } from '../pdf/pdfDocument';
 
 /** Header and MIME checks are plausibility checks, not a full PDF parser. */
 export async function importPdfs(
   files: readonly File[],
-): Promise<{ documents: DocumentSummary[]; errors: string[] }> {
+): Promise<{ documents: DocumentSummary[]; errors: string[]; outcomes: ImportOutcome[] }> {
   const documents: DocumentSummary[] = [];
   const errors: string[] = [];
+  const outcomes: ImportOutcome[] = [];
   for (const file of files) {
     try {
       if (!/\.pdf$/i.test(file.name) || (file.type && file.type !== 'application/pdf'))
@@ -23,8 +25,9 @@ export async function importPdfs(
       } catch {
         throw new Error('PDF ist beschädigt, verschlüsselt oder nicht lesbar');
       }
+      const id = `pdf-${crypto.randomUUID()}`;
       documents.push({
-        id: `pdf-${crypto.randomUUID()}`,
+        id,
         title: file.name.replace(/\.pdf$/i, ''),
         fileName: file.name,
         topicId: 'unassigned',
@@ -35,11 +38,17 @@ export async function importPdfs(
         transcript: null,
         source: { kind: 'pdf', blob },
       });
+      outcomes.push({ name: file.name, status: 'success', documentId: id });
     } catch (error) {
+      outcomes.push({
+        name: file.name,
+        status: 'failed',
+        reason: error instanceof Error ? error.message : 'Datei konnte nicht gelesen werden',
+      });
       errors.push(
         `${file.name}: ${error instanceof Error ? error.message : 'Datei konnte nicht gelesen werden'}`,
       );
     }
   }
-  return { documents, errors };
+  return { documents, errors, outcomes };
 }

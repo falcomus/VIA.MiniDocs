@@ -1,5 +1,8 @@
+import { useViewerDownload } from './useViewerDownload';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DocumentSummary } from '../documents/document.types';
+import { metadataError, sameMetadata, type DocumentMetadataChange } from '../documents/documentMetadata';
+import { MetadataEditor } from './MetadataEditor';
 import type { Topic } from '../topics/topic.types';
 import type { TagDefinition } from '../documents/tags';
 import { TagChips } from '../documents/TagChips';
@@ -11,6 +14,7 @@ import { TranscriptPane } from './TranscriptPane';
 import type { TranscriptOperation } from '../documents/transcriptOperations';
 import { DocumentPagePane } from './DocumentPagePane';
 import type { DocumentPageSourceResolver } from './DocumentPagePane';
+import { Icon } from '../../components/Icon';
 import styles from './DocumentViewer.module.css';
 import { usePersistentTranscript } from './usePersistentTranscript';
 import type { TranscriptSource } from './usePersistentTranscript';
@@ -20,6 +24,7 @@ export function DocumentViewer({
   topics,
   tags,
   onClose,
+  downloadScope,
   initialPage,
   onEditTranscript,
   onMoveTopic,
@@ -29,11 +34,15 @@ export function DocumentViewer({
   onReturnOverview,
   transcriptSource,
   onTranscriptChanged,
+  onSaveMetadata,
+  metadataSaveError,
+  metadataUnavailable,
 }: {
   readonly session: ViewerSession;
   readonly documents: readonly DocumentSummary[];
   readonly topics: readonly Topic[];
   readonly tags: readonly TagDefinition[];
+  readonly downloadScope?: AbortSignal;
   readonly onClose?: () => void;
   readonly initialPage?: number;
   readonly getSource: DocumentPageSourceResolver;
@@ -41,6 +50,9 @@ export function DocumentViewer({
   readonly onReturnOverview?: () => void;
   readonly transcriptSource?: TranscriptSource;
   readonly onTranscriptChanged?: () => void;
+  readonly onSaveMetadata?: (change: DocumentMetadataChange) => Promise<boolean>;
+  readonly metadataSaveError?: string;
+  readonly metadataUnavailable?: boolean;
   readonly onEditTranscript: (id: string, operation: TranscriptOperation) => void;
   readonly onMoveTopic: (id: string, topicId: string) => void;
   readonly onPdfPages?: (id: string, blob: Blob, pages: number) => void;
@@ -49,7 +61,31 @@ export function DocumentViewer({
   const metadata = documents.find((doc) => doc.id === id);
   const transcript = usePersistentTranscript(transcriptSource, id, metadata, onTranscriptChanged);
   const current = transcriptSource ? transcript.document : metadata;
-  const blocked = Boolean(transcriptSource && (transcript.dirty || transcript.busy));
+  const pdfDownload = useViewerDownload(current, downloadScope ?? transcriptSource?.session);
+  const transcriptBlocked = Boolean(transcriptSource && (transcript.dirty || transcript.busy));
+  const [draft, setDraft] = useState<DocumentMetadataChange | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  type Destination = 'previous' | 'next' | 'close' | 'return' | 'tab';
+  const [destination, setDestination] = useState<Destination | null>(null);
+  const savingRef = useRef(false);
+  const metadataButton = useRef<HTMLButtonElement>(null);
+  const restoreMetadataFocus = useRef(false);
+  const dirty = Boolean(draft && !sameMetadata(draft.expected, draft.fields));
+  const blocked = transcriptBlocked || saving;
+  const scope = downloadScope ?? transcriptSource?.session;
+  useEffect(() => {
+    if (!dirty && !saving) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, saving]);
+  useLayoutEffect(() => {
+    if (!draft && restoreMetadataFocus.current) {
+      restoreMetadataFocus.current = false;
+      metadataButton.current?.focus();
+    }
+  }, [draft]);
   const source = getSource(id) ?? { kind: 'pdf', blob: null };
   const [page, setPage] = useState(() =>
     current ? (initialPage ?? startPage(current, session.hits[id])) : 1,
@@ -96,7 +132,6 @@ export function DocumentViewer({
   const ids = session.ids.filter((item) => documents.some((doc) => doc.id === item));
   const index = ids.indexOf(id);
   const step = (offset: number) => {
-    if (blocked) return;
     const next = documents.find((doc) => doc.id === ids[index + offset]);
     if (next) {
       if (
@@ -114,6 +149,53 @@ export function DocumentViewer({
   const pages =
     current?.pages && Number.isInteger(current.pages) && current.pages > 0 ? current.pages : 1;
   const validPage = Math.max(1, Math.min(page, pages));
+  function navigate(destination: Destination) {
+    if (destination === 'previous' || destination === 'next') step(destination === 'previous' ? -1 : 1);
+    else if (destination === 'close') onClose?.();
+    else if (destination === 'return') {
+      if (onReturnOverview) onReturnOverview();
+      else window.location.assign(window.location.pathname);
+    } else if (current && !openViewerTab(current.id, validPage, undefined, owner))
+      setTabError('Der Dokument-Tab konnte nicht geöffnet werden.');
+  }
+  function endEdit(next: Destination | null) {
+    restoreMetadataFocus.current = !next;
+    setDraft(null);
+    setDestination(null);
+    setSaveError('');
+    if (next) navigate(next);
+  }
+  function requestNavigation(next: Destination) {
+    if (blocked || savingRef.current) return;
+    if (dirty) setDestination(next);
+    else endEdit(next);
+  }
+  async function saveMetadata() {
+    if (!draft || !onSaveMetadata || savingRef.current || scope?.aborted) return;
+    const fields = { ...draft.fields, title: draft.fields.title.trim() };
+    const problem = metadataError(fields);
+    if (problem) { setSaveError(problem); return; }
+    if (!metadata || metadata.id !== draft.id || !sameMetadata(metadata, draft.expected) ||
+        metadata.etag !== draft.etag) {
+      setSaveError('Der Dokumentstand hat sich geändert. Entwurf kopieren oder verwerfen und Bearbeitung neu öffnen.');
+      return;
+    }
+    if (sameMetadata(fields, draft.expected)) { endEdit(destination); return; }
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError('');
+    try {
+      const confirmed = await onSaveMetadata({ ...draft, fields });
+      if (scope?.aborted) return;
+      if (confirmed) endEdit(destination);
+      else setSaveError('Speicherung nicht bestätigt. Entwurf bleibt erhalten. Vor erneutem Speichern den aktuellen Stand prüfen.');
+    } catch {
+      if (!scope?.aborted) setSaveError('Speicherung nicht bestätigt. Entwurf bleibt erhalten.');
+    } finally {
+      savingRef.current = false;
+      if (!scope?.aborted) setSaving(false);
+    }
+  }
   const topicOptions: { topic: Topic; depth: number }[] = [];
   const walk = (parentId: string | null, depth: number) => {
     topics
@@ -144,7 +226,7 @@ export function DocumentViewer({
         onKeyDown={(event) => {
           if (event.key === 'Escape' && onClose) {
             event.stopPropagation();
-            if (!blocked) onClose();
+            requestNavigation('close');
             return;
           }
           if (event.key === 'Tab' && onClose) {
@@ -152,7 +234,7 @@ export function DocumentViewer({
               event.currentTarget.querySelectorAll<HTMLElement>(
                 'button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], [role=separator][tabindex="0"]',
               ),
-            );
+            ).filter((control) => !control.closest('[inert]'));
             if (event.shiftKey && document.activeElement === controls[0]) {
               event.preventDefault();
               controls.at(-1)?.focus();
@@ -170,7 +252,7 @@ export function DocumentViewer({
           if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
             event.preventDefault();
             event.stopPropagation();
-            step(event.key === 'ArrowLeft' ? -1 : 1);
+            requestNavigation(event.key === 'ArrowLeft' ? 'previous' : 'next');
           }
         }}
       >
@@ -183,26 +265,10 @@ export function DocumentViewer({
               aria-label="Vorheriges Dokument"
               title="Vorheriges Dokument"
               disabled={blocked || index <= 0}
-              onClick={() => step(-1)}
+              onClick={() => requestNavigation('previous')}
             >
-              <span aria-hidden="true">‹</span>
+              <Icon name="chevron" className={styles.previousIcon} />
             </button>
-            <button
-              ref={nextDocument}
-              className={styles.iconButton}
-              type="button"
-              aria-label="Nächstes Dokument"
-              title="Nächstes Dokument"
-              disabled={blocked || index < 0 || index >= ids.length - 1}
-              onClick={() => step(1)}
-            >
-              <span aria-hidden="true">›</span>
-            </button>
-          </nav>
-          <h1 id="viewer-title" title={current?.title}>
-            {current?.title ?? 'Dokument nicht gefunden'}
-          </h1>
-          <div className={styles.headerActions}>
             {index >= 0 && ids.length > 1 && (
               <span
                 className={styles.documentCounter}
@@ -211,37 +277,58 @@ export function DocumentViewer({
                 {index + 1} / {ids.length}
               </span>
             )}
+            <button
+              ref={nextDocument}
+              className={styles.iconButton}
+              type="button"
+              aria-label="Nächstes Dokument"
+              title="Nächstes Dokument"
+              disabled={blocked || index < 0 || index >= ids.length - 1}
+              onClick={() => requestNavigation('next')}
+            >
+              <Icon name="chevron" />
+            </button>
+          </nav>
+          <h1 id="viewer-title" title={current?.title}>
+            {current?.title ?? 'Dokument nicht gefunden'}
+          </h1>
+          <div className={styles.headerActions}>
+            <button
+              className={`${styles.actionButton} ${styles.downloadButton}`}
+              type="button"
+              disabled={!current?.fileName || pdfDownload.busy}
+              onClick={() => void pdfDownload.download()}
+            >
+              <Icon name="download" /> PDF herunterladen
+            </button>
             {current && onClose && (
               <button
-                className={styles.actionButton}
+                className={`${styles.actionButton} ${styles.newTabButton}`}
                 type="button"
                 disabled={blocked}
                 aria-label="In neuem Tab öffnen"
-                onClick={() => {
-                  if (!openViewerTab(current.id, validPage, undefined, owner))
-                    setTabError('Der Dokument-Tab konnte nicht geöffnet werden.');
-                }}
+                onClick={() => requestNavigation('tab')}
               >
-                <span aria-hidden="true">↗</span> Neuer Tab
+                <Icon name="external" /> Neuer Tab
               </button>
             )}
             {onClose ? (
               <button
-                className={styles.iconButton}
+                className={`${styles.iconButton} ${styles.closeButton}`}
                 type="button"
                 aria-label="Schließen"
                 title="Schließen (Esc)"
                 disabled={blocked}
-                onClick={onClose}
+                onClick={() => requestNavigation('close')}
               >
-                <span aria-hidden="true">×</span>
+                <Icon name="x" />
               </button>
             ) : onReturnOverview ? (
               <button
                 className={styles.actionButton}
                 type="button"
                 disabled={blocked}
-                onClick={onReturnOverview}
+                onClick={() => requestNavigation('return')}
               >
                 Zur Dokumentübersicht
               </button>
@@ -250,7 +337,10 @@ export function DocumentViewer({
                 className={styles.actionButton}
                 href={window.location.pathname}
                 onClick={(event) => {
-                  if (blocked) event.preventDefault();
+                  if (blocked || draft) {
+                    event.preventDefault();
+                    requestNavigation('return');
+                  }
                 }}
               >
                 Zur Dokumentübersicht
@@ -258,17 +348,32 @@ export function DocumentViewer({
             )}
           </div>
         </header>
+        {pdfDownload.error && <p role="alert">{pdfDownload.error}</p>}
         {tabError && <p role="alert">{tabError}</p>}
+        {draft && <MetadataEditor fields={draft.fields} busy={saving}
+          error={saveError ? [saveError, metadataSaveError].filter(Boolean).join(' ') : ''}
+          leaving={destination !== null}
+          onChange={(fields) => { setDraft({ ...draft, fields }); setSaveError(''); }}
+          onSave={() => void saveMetadata()}
+          onDiscard={() => endEdit(destination)}
+          onContinue={() => setDestination(null)} />}
         {current ? (
           <>
             <div className={styles.meta}>
               <span className={styles.metaLabel}>Datum</span>
               <span className={styles.metaValue}>{formatDocumentDate(current.date)}</span>
+              {onSaveMetadata && <button type="button" className={styles.actionButton}
+                ref={metadataButton} disabled={Boolean(draft) || blocked || metadataUnavailable}
+                onClick={() => {
+                  const expected = { title: current.title, date: current.date };
+                  setDraft({ id: current.id, etag: current.etag, expected, fields: expected });
+                }}>Titel und Datum bearbeiten</button>}
               <label className={styles.metaLabel}>
                 Thema
                 <select
                   className={styles.topicSelect}
                   value={current.topicId}
+                  disabled={Boolean(draft)}
                   onChange={(event) => onMoveTopic(current.id, event.target.value)}
                 >
                   {topicOptions.map(({ topic, depth }) => (
@@ -299,6 +404,7 @@ export function DocumentViewer({
             <div
               ref={body}
               className={styles.body}
+              inert={Boolean(draft)}
               style={{ '--split': split + '%' } as React.CSSProperties}
             >
               <div
@@ -348,7 +454,7 @@ export function DocumentViewer({
                         disabled={zoom >= 200}
                         onClick={() => setZoom((value) => Math.min(200, value + 10))}
                       >
-                        +
+                        <Icon name="plus" />
                       </button>
                       <span className={styles.zoomValue}>{zoom} %</span>
                     </div>
@@ -371,7 +477,7 @@ export function DocumentViewer({
                           navigateToPage(validPage - 1);
                         }}
                       >
-                        ‹
+                        <Icon name="chevron" className={styles.previousIcon} />
                       </button>
                       <label className={styles.pagePicker}>
                         Seite
@@ -387,7 +493,7 @@ export function DocumentViewer({
                             </option>
                           ))}
                         </select>
-                        / {pages}
+                        von {pages}
                       </label>
                       <button
                         ref={nextPage}
@@ -401,7 +507,7 @@ export function DocumentViewer({
                           navigateToPage(validPage + 1);
                         }}
                       >
-                        ›
+                        <Icon name="chevron" />
                       </button>
                     </div>
                   )}
@@ -512,7 +618,7 @@ export function DocumentViewer({
         ) : (
           <div>
             <p role="alert">Das angeforderte Dokument ist nicht verfügbar.</p>
-            {blocked && (
+            {transcriptBlocked && (
               <>
                 <p>
                   Bitte sichere nicht bestätigte Entwürfe durch Kopieren, bevor du den Serverstand

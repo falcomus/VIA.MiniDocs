@@ -1,6 +1,16 @@
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { PersistentApp } from './PersistentApp';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '../auth/api';
+import type { components } from '../../../../backend/contracts/fixture.generated';
 import { importPdfs } from './pdfImport';
 import { usePersistentWorkspace } from './usePersistentWorkspace';
 import {
@@ -18,6 +28,7 @@ vi.mock('./pdfImport', () => ({
   importPdfs: vi.fn(async (files: File[]) => ({
     documents: files.map((file) => ({ title: file.name.replace(/\.pdf$/, ''), pages: 3 })),
     errors: [],
+    outcomes: files.map(({ name }) => ({ name, status: 'success' as const })),
   })),
 }));
 
@@ -54,15 +65,17 @@ function setup(
     status?: (id: string, signal: AbortSignal) => Response | Promise<Response>;
     pageStatus?: number;
     discover?: (signal: AbortSignal) => Response | Promise<Response>;
+    pending?: components['schemas']['PendingTranscriptDto'];
   } = {},
 ) {
   const writes: { body: FormData; requestId: string }[] = [];
   const statuses: string[] = [];
   const pageWrites: { body: unknown; etag: string | null }[] = [];
+  const assignments: { body: unknown; headers: Headers }[] = [];
   const document = {
     id: 'document-id',
     title: 'PDF',
-    fileName: 'file.pdf',
+    fileName: options.pending?.fileName ?? 'file.pdf',
     kind: 'note',
     documentDate: null,
     topicId: 'inbox',
@@ -70,6 +83,7 @@ function setup(
     pageCount: null as number | null,
     availability: 'available',
     deletedAt: null,
+    transcriptStatus: 'missing',
   };
   let etag = '"1"';
   const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
@@ -102,6 +116,21 @@ function setup(
       if (!options.status) throw new Error('Unexpected status request');
       return options.status(id, init!.signal!);
     }
+    if (path === '/api/v1/pending-transcripts?limit=50')
+      return reply({ items: options.pending ? [options.pending] : [], nextCursor: null });
+    if (options.pending && path === '/api/v1/documents/document-id/transcript')
+      return reply({ present: false }, 200, { ETag: '"19"' });
+    if (options.pending && path === `/api/v1/pending-transcripts/${options.pending.id}/assign`) {
+      assignments.push({
+        body: JSON.parse(String(init?.body)),
+        headers: new Headers(init?.headers),
+      });
+      return reply({
+        pending: { ...options.pending, status: 'matched' },
+        document: { document, etag },
+        warnings: [],
+      });
+    }
     if (path.endsWith('/page-count')) {
       expect(init?.method).toBe('PUT');
       const body = JSON.parse(String(init?.body)) as { pageCount: number };
@@ -120,7 +149,7 @@ function setup(
   function mount(workspace = 'workspace', user = 'user') {
     return renderHook(() => usePersistentWorkspace(api, workspace, onSessionChanged, 0, user));
   }
-  return { api, mount, writes, statuses, pageWrites, document };
+  return { api, mount, writes, statuses, pageWrites, document, assignments };
 }
 
 it('importiert einzeln mit Workspace-Thema und liefert nur den lokalen Inhaltspfad', async () => {
@@ -130,7 +159,20 @@ it('importiert einzeln mit Workspace-Thema und liefert nur den lokalen Inhaltspf
   expect(hook.result.current.documents[0].demoUrl).toBe('/api/v1/documents/document-id/content');
   await act(async () => {
     const result = await hook.result.current.importFiles([file()]);
-    expect(result).toEqual({ count: 1, errors: [] });
+    expect(result).toEqual({
+      count: 1,
+      errors: [],
+      blocked: false,
+      outcomes: [
+        {
+          name: 'first.pdf',
+          status: 'success',
+          requestId: expect.any(String),
+          reason: undefined,
+          documentId: 'document-id',
+        },
+      ],
+    });
   });
   expect(test.writes).toHaveLength(1);
   expect(test.writes[0].requestId).toMatch(/^[0-9a-f-]{36}$/);
@@ -156,7 +198,20 @@ it('klärt HTTP 202 mit derselben Request-ID und speichert die Seitenzahl', asyn
   const hook = test.mount();
   await waitFor(() => expect(hook.result.current.ready).toBe(true));
   await act(async () => {
-    expect(await hook.result.current.importFiles([file()])).toEqual({ count: 1, errors: [] });
+    expect(await hook.result.current.importFiles([file()])).toEqual({
+      count: 1,
+      errors: [],
+      blocked: false,
+      outcomes: [
+        {
+          name: 'first.pdf',
+          status: 'success',
+          requestId: expect.any(String),
+          reason: undefined,
+          documentId: 'document-id',
+        },
+      ],
+    });
   });
   expect(test.writes).toHaveLength(1);
   expect(test.statuses).toEqual([test.writes[0].requestId, test.writes[0].requestId]);
@@ -174,7 +229,20 @@ it('klärt eine verlorene erfolgreiche Antwort ohne erneuten Upload', async () =
   const hook = test.mount();
   await waitFor(() => expect(hook.result.current.ready).toBe(true));
   await act(async () => {
-    expect(await hook.result.current.importFiles([file()])).toEqual({ count: 1, errors: [] });
+    expect(await hook.result.current.importFiles([file()])).toEqual({
+      count: 1,
+      errors: [],
+      blocked: false,
+      outcomes: [
+        {
+          name: 'first.pdf',
+          status: 'success',
+          requestId: expect.any(String),
+          reason: undefined,
+          documentId: 'document-id',
+        },
+      ],
+    });
   });
   expect(test.writes).toHaveLength(1);
   expect(test.statuses).toEqual([test.writes[0].requestId]);
@@ -474,7 +542,20 @@ it.each(['upload_capacity_unavailable', 'upload_prerequisite_unavailable'])(
       expect(result?.errors.join(' ')).toContain('nicht gestartet');
       expect(test.writes).toHaveLength(1);
       expect(pendingUpload(scope)).toBeNull();
-      expect(await hook.result.current.importFiles([file()])).toEqual({ count: 1, errors: [] });
+      expect(await hook.result.current.importFiles([file()])).toEqual({
+        count: 1,
+        errors: [],
+        blocked: false,
+        outcomes: [
+          {
+            name: 'first.pdf',
+            status: 'success',
+            requestId: expect.any(String),
+            reason: undefined,
+            documentId: 'document-id',
+          },
+        ],
+      });
     });
     expect(test.writes).toHaveLength(2);
     expect(test.statuses).toEqual([test.writes[0].requestId]);
@@ -511,7 +592,20 @@ it('gibt einen generischen 503 nur bei terminalem fehlgeschlagenem Vorgang frei'
     expect(result?.count).toBe(0);
     expect(result?.errors.join(' ')).toContain('nicht versandt');
     expect(pendingUpload(scope)).toBeNull();
-    expect(await hook.result.current.importFiles([file()])).toEqual({ count: 1, errors: [] });
+    expect(await hook.result.current.importFiles([file()])).toEqual({
+      count: 1,
+      errors: [],
+      blocked: false,
+      outcomes: [
+        {
+          name: 'first.pdf',
+          status: 'success',
+          requestId: expect.any(String),
+          reason: undefined,
+          documentId: 'document-id',
+        },
+      ],
+    });
   });
   expect(test.writes).toHaveLength(2);
   expect(test.writes[0].requestId).not.toBe(test.writes[1].requestId);
@@ -579,7 +673,20 @@ it('meldet einen belegten lokalen Konflikt und erlaubt eine neue Anfrage', async
   await act(async () => {
     expect(await hook.result.current.importFiles([file()])).toMatchObject({ count: 0 });
     expect(pendingUpload(scope)).toBeNull();
-    expect(await hook.result.current.importFiles([file()])).toEqual({ count: 1, errors: [] });
+    expect(await hook.result.current.importFiles([file()])).toEqual({
+      count: 1,
+      errors: [],
+      blocked: false,
+      outcomes: [
+        {
+          name: 'first.pdf',
+          status: 'success',
+          requestId: expect.any(String),
+          reason: undefined,
+          documentId: 'document-id',
+        },
+      ],
+    });
   });
   expect(test.writes).toHaveLength(2);
   expect(test.writes[0].requestId).not.toBe(test.writes[1].requestId);
@@ -702,7 +809,20 @@ it('verhindert einen Import bei fehlgeschlagener serverseitiger Wiederauffindbar
   unavailable = false;
   await act(async () => {
     await hook.result.current.reload();
-    expect(await hook.result.current.importFiles([file()])).toEqual({ count: 1, errors: [] });
+    expect(await hook.result.current.importFiles([file()])).toEqual({
+      count: 1,
+      errors: [],
+      blocked: false,
+      outcomes: [
+        {
+          name: 'first.pdf',
+          status: 'success',
+          requestId: expect.any(String),
+          reason: undefined,
+          documentId: 'document-id',
+        },
+      ],
+    });
   });
   expect(test.writes).toHaveLength(1);
 });
@@ -725,4 +845,108 @@ it('verwirft eine verspätete Discovery-Antwort aus einer beendeten Sitzung', as
   expect(pendingUpload(scope)).toBeNull();
   expect(test.statuses).toHaveLength(0);
   expect(test.writes).toHaveLength(0);
+});
+
+it('meldet unbestätigten Remote-Upload und startet weder Folge-PDF noch Transkriptwrite', async () => {
+  const test = setup({
+    upload: (id) => pendingReply(id),
+    status: (id) => reply(statusReply(id, 'unknown')),
+  });
+  const { container } = render(
+    <PersistentApp
+      api={test.api}
+      userId="user"
+      workspaceId="workspace"
+      revalidation={0}
+      actions={null}
+      onSessionChanged={vi.fn()}
+    />,
+  );
+  await screen.findByRole('button', { name: 'Hochladen' });
+  const source = '# first.pdf\n## Seite 1\nText';
+  const transcript = new File([source], 'bericht.txt');
+  Object.defineProperty(transcript, 'arrayBuffer', {
+    value: async () => new TextEncoder().encode(source).buffer,
+  });
+  fireEvent.change(container.querySelector<HTMLInputElement>('input[type=file]')!, {
+    target: { files: [file(), file('second.pdf'), transcript] },
+  });
+  fireEvent.click(await screen.findByText(/^Details \(/));
+  const report = await screen.findByRole('list', { name: 'Importergebnisse' });
+  expect(report).toHaveTextContent(/first.pdf · Unbestätigt/);
+  expect(report).not.toHaveTextContent(test.writes[0].requestId);
+  fireEvent.click(screen.getByText('Technische Diagnose'));
+  expect(screen.getByText(test.writes[0].requestId)).toBeVisible();
+  expect(report).toHaveTextContent(/second.pdf · Nicht gestartet/);
+  expect(report).toHaveTextContent(/bericht.txt · Nicht gestartet/);
+  expect(test.writes).toHaveLength(1);
+  expect(
+    vi
+      .mocked(fetch)
+      .mock.calls.some(
+        ([path, init]) => String(path).endsWith('/pending-transcripts') && init?.method === 'POST',
+      ),
+  ).toBe(false);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('behält beim Abbruch eine bestätigte PDF und startet keine weitere Datei', async () => {
+  const stop = new AbortController();
+  const test = setup({
+    upload: (_id, index) => {
+      if (index === 1) stop.abort();
+      return undefined;
+    },
+  });
+  const hook = test.mount();
+  await waitFor(() => expect(hook.result.current.ready).toBe(true));
+  await act(async () => {
+    const result = await hook.result.current.importFiles([file(), file('second.pdf')], stop.signal);
+    expect(result?.outcomes).toMatchObject([
+      { name: 'first.pdf', status: 'warning', requestId: test.writes[0].requestId },
+      { name: 'second.pdf', status: 'aborted' },
+    ]);
+    expect(result?.count).toBe(1);
+  });
+  expect(test.writes).toHaveLength(1);
+  expect(test.pageWrites).toHaveLength(0);
+});
+
+it('ordnet ein früher vorgemerktes Transkript nach einem separaten PDF-Import zu', async () => {
+  const test = setup({
+    pending: {
+      id: 'pending-older',
+      fileName: 'first.pdf',
+      sourceName: 'Quelle.md',
+      meta: { date: null, title: null, topic: null, tags: null },
+      status: 'pending',
+      importedAt: '2026-12-01T00:00:00Z',
+      candidateDocumentIds: ['document-id'],
+      etag: '"7"',
+    },
+  });
+  const { container } = render(
+    <PersistentApp
+      api={test.api}
+      userId="user"
+      workspaceId="workspace"
+      revalidation={0}
+      actions={null}
+      onSessionChanged={vi.fn()}
+    />,
+  );
+  await screen.findByRole('button', { name: 'Hochladen' });
+  fireEvent.change(container.querySelector<HTMLInputElement>('input[type=file]')!, {
+    target: { files: [file()] },
+  });
+  await screen.findByText(/1 PDF importiert · 1 Transkript zugeordnet · 0 offene Zuordnungen/);
+  expect(test.writes).toHaveLength(1);
+  expect(test.assignments).toHaveLength(1);
+  expect(test.assignments[0].body).toEqual({
+    documentId: 'document-id',
+    conflictAction: 'only_unique',
+  });
+  expect(test.assignments[0].headers.get('If-Match')).toBe('"7"');
+  expect(test.assignments[0].headers.get('X-Transcript-If-Match')).toBe('"19"');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

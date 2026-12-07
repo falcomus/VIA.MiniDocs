@@ -163,7 +163,7 @@ internal static partial class WorkspaceMetadataHttp
       data.Row.Availability == DocumentAvailability.DeletePending
           ? new(new DocumentDto(data.Row.Id, data.Row.Title, data.Row.FileName,
               data.Row.Kind == DocumentKind.Meeting ? "meeting" : "note", data.Row.DocumentDate,
-              data.Row.TopicId, data.Tags, data.Row.PageCount, "delete_pending", data.Row.DeletedAt),
+              data.Row.TopicId, data.Tags, data.Row.PageCount, "delete_pending", data.Row.DeletedAt, TranscriptStatus(data.Row)),
               Etag(data.Row.Version))
           : Item(data);
 

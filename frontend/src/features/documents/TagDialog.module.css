@@ -2,36 +2,74 @@
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(16, 24, 40, 0.42);
+  background: var(--dialog-backdrop);
   display: grid;
   place-items: center;
   padding: 24px;
 }
 .dialog {
   background: var(--panel);
-  border-radius: 12px;
+  border: 1px solid var(--dialog-border);
+  border-radius: 10px;
   box-shadow: var(--shadow-lg);
-  width: min(700px, 100%);
+  width: min(760px, 100%);
   max-height: calc(100vh - 48px);
   overflow: auto;
-  padding: 18px 22px;
+  padding: 14px 16px;
+}
+.editDialog {
+  width: min(480px, 100%);
 }
 .dialog h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--dialog-title-size);
+  font-weight: var(--dialog-title-weight);
 }
 .dialog p {
   color: var(--text-soft);
 }
 .dialog button,
 .dialog input:not([type='checkbox']) {
-  border: 1px solid var(--line);
+  border: 1px solid var(--dialog-border);
   border-radius: var(--r);
   background: var(--panel);
-  padding: 6px 9px;
+  padding: 4px 8px;
+  min-height: var(--toolbar-control-size);
 }
 .dialog button {
   cursor: pointer;
+}
+.dialog button:hover:not(:disabled) {
+  border-color: var(--accent-2);
+  background: var(--surface-hover);
+}
+.dialog button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.dialog button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--selection-on-strong);
+}
+.dialog button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.dialog button.danger {
+  color: var(--danger);
+}
+.dialog button.destructive {
+  background: var(--danger-fill);
+  border-color: var(--danger-fill);
+  color: var(--danger-on-fill);
+}
+.dialog button.destructive:hover:not(:disabled) {
+  background: var(--danger-fill-hover);
+  border-color: var(--danger-fill-hover);
+}
+.dialog p[role='alert'] {
+  color: var(--danger);
 }
 .picker {
   display: flex;
@@ -41,44 +79,129 @@
 .picker label {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+  min-height: 28px;
 }
-.rows {
-  display: grid;
-  gap: 8px;
+.tableViewport {
+  max-width: 100%;
+  overflow-x: auto;
 }
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ui-small-size);
+  text-align: left;
+}
+.table th,
+.table td {
+  padding: 5px 8px;
   border-bottom: 1px solid var(--line2);
-  padding-bottom: 8px;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
 }
-.row > span:nth-child(2) {
-  flex: 1;
+.table th {
+  background: var(--surface-header);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.table td:nth-child(3) {
+  width: 40%;
+}
+.colorDot {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--dialog-border);
+  border-radius: 50%;
+}
+.rowActions {
+  display: flex;
+  gap: 4px;
+}
+.dialog .rowActions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  width: 28px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.dialog .rowActions button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--dialog-border);
+}
+.rowActions svg,
+.add svg {
+  width: 16px;
+  height: 16px;
 }
 .form {
   display: grid;
   gap: 8px;
-  padding: 12px 0;
+  padding: 8px 0;
 }
 .form label {
   display: grid;
   gap: 4px;
+  font-size: var(--ui-small-size);
   font-weight: 600;
+}
+.form input {
+  font-size: var(--ui-font-size);
+  font-weight: 400;
+  min-width: 0;
 }
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--dialog-action-gap);
   border-top: 1px solid var(--line2);
-  margin-top: 14px;
-  padding-top: 12px;
+  margin-top: 10px;
+  padding-top: 8px;
+  flex-wrap: wrap;
 }
 .add {
-  margin-bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 .addFirst {
   margin-right: auto;
+}
+.palette {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.palette legend {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.swatches button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--ui-small-size);
+  min-height: 28px;
+  border-color: var(--line);
+}
+.swatches button[aria-pressed='true'] {
+  border-color: var(--accent-2);
+  background: var(--accent-weak);
+  font-weight: 600;
+}
+.swatches button span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex: none;
 }

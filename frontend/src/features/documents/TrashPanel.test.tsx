@@ -40,6 +40,8 @@ it('verlangt eine ausdrückliche Bestätigung und speichert den Löschbeleg vor 
   fireEvent.click(await screen.findByRole('checkbox', { name: /Testdokument/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
   const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByRole('button', { name: 'Abbrechen' })).toHaveFocus();
+  expect(dialog).toHaveAccessibleDescription(/Das ausgewählte Dokument wird dauerhaft gelöscht/);
   expect(methods).toEqual([]);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
   expect(methods).toEqual([]);
@@ -388,6 +390,7 @@ it('verhindert Themennavigation während Restore und zeigt nach Abgleich das wie
     tagIds: [],
     pageCount: 1,
     deletedAt: null,
+    transcriptStatus: 'missing',
   };
   const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === '/api/v1/antiforgery') return Response.json({ requestToken: 'csrf' });
@@ -427,6 +430,9 @@ it('verhindert Themennavigation während Restore und zeigt nach Abgleich das wie
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Papierkorb' }));
   fireEvent.click(await screen.findByRole('checkbox', { name: /Testdokument/ }));
+  expect(screen.getByRole('button', { name: 'Papierkorb' })).toHaveAccessibleDescription(
+    '1 Dokument im Papierkorb',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Wiederherstellen' }));
   await waitFor(() =>
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true),
@@ -442,6 +448,9 @@ it('verhindert Themennavigation während Restore und zeigt nach Abgleich das wie
   });
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Zurück zu Dokumenten' })).toBeEnabled(),
+  );
+  expect(screen.getByRole('button', { name: 'Papierkorb' })).toHaveAccessibleDescription(
+    '0 Dokumente im Papierkorb',
   );
   fireEvent.click(screen.getByRole('button', { name: 'Nicht zugeordnet' }));
   expect(await screen.findByText('Testdokument')).toBeVisible();
@@ -562,4 +571,53 @@ it('löscht mehrere Dokumente einzeln und meldet unbestätigte Teilergebnisse', 
   expect(calls).toEqual([`/api/v1/trash/${id}`, `/api/v1/trash/${secondId}`]);
   expect(pendingDeletes(scope)).toHaveLength(1);
   expect(pendingDeletes(scope)[0].documentId).toBe(secondId);
+});
+
+it('zählt nur bestätigte Dokumente, nicht verwaiste Löschbelege', async () => {
+  const recoveryId = 'c0bf4783-9410-42dd-9b41-4a14af1b71d3';
+  rememberDelete(scope, recoveryId, '9a1f3782-9497-4ab1-ad98-bb75d74355f5');
+  const onCountChange = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ items: [item], nextCursor: null })));
+  render(
+    <TrashPanel
+      api={new ApiClient()}
+      scope={scope}
+      onClose={vi.fn()}
+      onChanged={async () => {}}
+      onCountChange={onCountChange}
+      onSessionChanged={vi.fn()}
+      onConfirmChange={vi.fn()}
+    />,
+  );
+  await screen.findByText(/1 ungeklärter Löschvorgang ohne Dokument/);
+  expect(onCountChange).toHaveBeenLastCalledWith(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Alle auswählen' }));
+  expect(screen.getByText(/1 Dokument im Papierkorb · 2 ausgewählt/)).toBeVisible();
+  expect(screen.getByText(/1 von 2.*wiederhergestellt/)).toBeVisible();
+});
+
+it('verwirft doppelte IDs in der Seitenfolge und meldet keinen falschen Zähler', async () => {
+  const onCountChange = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) =>
+      Response.json({ items: [item], nextCursor: path.includes('?cursor=') ? null : 'next' }),
+    ),
+  );
+  render(
+    <TrashPanel
+      api={new ApiClient()}
+      scope={scope}
+      onClose={vi.fn()}
+      onChanged={async () => {}}
+      onCountChange={onCountChange}
+      onSessionChanged={vi.fn()}
+      onConfirmChange={vi.fn()}
+    />,
+  );
+  await screen.findByText('Papierkorb konnte nicht geladen werden.');
+  expect(onCountChange).toHaveBeenLastCalledWith(null);
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Wiederherstellen' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Neu laden' })).toBeEnabled();
 });

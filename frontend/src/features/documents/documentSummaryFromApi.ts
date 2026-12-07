@@ -15,6 +15,7 @@ export function documentSummaryFromApi({ document, etag }: DocumentItem): Docume
     tagIds: document.tagIds,
     pages: document.pageCount === null ? null : Number(document.pageCount),
     metadataOnly: true,
+    transcriptStatus: document.transcriptStatus,
     ...(document.availability === 'available'
       ? { demoUrl: `/api/v1/documents/${document.id}/content` }
       : {}),

@@ -1,3 +1,90 @@
+.navigation {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--navigation-label-gap);
+  width: calc(100% - 2 * var(--navigation-row-inset));
+  min-height: 32px;
+  margin: 8px var(--navigation-row-inset) 0;
+  /* Match the topic tree's reserved disclosure column, including this button's border. */
+  padding: 0 calc(var(--navigation-row-inset) - 1px) 0 calc(var(--navigation-icon-offset) - 1px);
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.navigation > svg {
+  width: var(--navigation-icon-size);
+  height: var(--navigation-icon-size);
+  flex: none;
+}
+.navigation > span:not(.navigationCount):not(.visuallyHidden) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.navigation[data-filled='true'] {
+  color: var(--danger);
+}
+.navigation:hover {
+  background: var(--surface-hover);
+}
+.navigation[aria-current='page'] {
+  border-color: var(--selection-edge);
+  background: var(--selection-strong);
+  color: var(--selection-on-strong);
+  box-shadow: inset 3px 0 var(--selection-edge);
+  font-weight: 600;
+}
+.navigation[aria-current='page']:focus-visible {
+  outline: 2px solid var(--selection-on-strong);
+  outline-offset: -3px;
+}
+.navigation[data-drop-active='true'] {
+  outline: 2px dashed var(--accent-2);
+  outline-offset: -2px;
+  background: var(--accent-weak);
+}
+.navigation[aria-current='page'][data-drop-active='true'] {
+  background: var(--selection-strong);
+  outline-color: var(--selection-on-strong);
+}
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.navigationCount {
+  flex: none;
+  min-width: 24px;
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.navigation[data-filled='true'] .navigationCount {
+  background: var(--danger);
+  color: var(--panel);
+  font-weight: 600;
+}
+.navigation[aria-current='page'] .navigationCount {
+  background: var(--selection-on-strong);
+  color: var(--selection-strong);
+  font-weight: 600;
+}
 .panel {
   padding: 20px;
   color: var(--text);
@@ -10,33 +97,117 @@
   gap: 8px;
 }
 .header h1 {
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--dialog-title-size);
+  font-weight: var(--dialog-title-weight);
 }
-.panel button {
+.headingIcon {
+  color: var(--danger);
+}
+.intro {
+  margin: 10px 0 18px;
+  color: var(--muted);
+}
+.panel button,
+.dialog button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-height: 34px;
-  padding: 0 12px;
+  padding: 4px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r);
   background: var(--panel);
   color: var(--text);
+  font: inherit;
+  font-weight: 500;
   cursor: pointer;
 }
-.panel button:disabled {
+.panel button:hover:not(:disabled),
+.dialog button:hover:not(:disabled) {
+  border-color: var(--accent-2);
+  background: var(--surface-hover);
+}
+.navigation:focus-visible,
+.panel button:focus-visible,
+.dialog button:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+.panel button:disabled,
+.dialog button:disabled {
   opacity: 0.5;
-  cursor: default;
+  cursor: not-allowed;
+}
+.panel .destructive {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.panel .destructive:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, var(--panel));
+}
+.successIcon {
+  color: var(--success);
+}
+.notice {
+  color: var(--text);
+}
+.error {
+  color: var(--danger);
+}
+.empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 24px 0;
+  color: var(--muted);
 }
 .list {
   display: grid;
-  gap: 8px;
+  gap: 4px;
+  margin: 16px 0 0;
   padding: 0;
   list-style: none;
 }
 .list li {
-  padding: 12px;
-  border: 1px solid var(--line);
+  padding: 10px 12px;
+  border: 1px solid transparent;
   border-radius: var(--r);
   background: var(--panel);
   overflow-wrap: anywhere;
+}
+.list li:hover {
+  background: var(--surface-hover);
+}
+.list li:has(input:checked) {
+  border-color: var(--accent-2);
+  background: var(--accent-weak);
+}
+.list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.list input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.list input:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+.list li > span {
+  display: block;
+  margin: 6px 0 0 24px;
+  color: var(--muted);
 }
 .backdrop {
   position: fixed;
@@ -45,14 +216,72 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(16, 24, 40, 0.42);
+  background: var(--dialog-backdrop);
 }
 .dialog {
   width: min(520px, 100%);
   max-height: calc(100vh - 48px);
   overflow: auto;
-  padding: 20px;
-  border-radius: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--dialog-border);
+  border-radius: 10px;
   background: var(--panel);
+  color: var(--text);
   box-shadow: var(--shadow-lg);
+}
+.dialogHeading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.warningIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--danger) 10%, var(--panel));
+  color: var(--danger);
+}
+.warningIcon svg {
+  width: 24px;
+  height: 24px;
+}
+.dialogHeading h2 {
+  margin: 0;
+  font-size: var(--dialog-title-size);
+  font-weight: var(--dialog-title-weight);
+}
+.dialogDescription {
+  margin: 12px 0 16px;
+  line-height: 1.5;
+}
+.dialogDescription strong {
+  display: block;
+  margin-top: 8px;
+  color: var(--danger);
+  font-weight: 600;
+}
+.dialogActions {
+  justify-content: flex-end;
+}
+.dialog .destructive {
+  border-color: var(--danger-fill);
+  background: var(--danger-fill);
+  color: var(--danger-on-fill);
+}
+.dialog .destructive:hover:not(:disabled) {
+  border-color: var(--danger-fill-hover);
+  background: var(--danger-fill-hover);
+  box-shadow: var(--shadow);
+}
+.dialog .destructive:focus-visible {
+  outline-color: var(--danger);
+}
+@media (forced-colors: active) {
+  .navigation[aria-current='page'],
+  .list li:has(input:checked) {
+    border-color: Highlight;
+  }
 }

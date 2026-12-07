@@ -5,10 +5,11 @@
   --line2: #eef0f3;
   --text: #1b2230;
   --muted: #667085;
-  --accent: #225b79;
-  --accent-2: #2d7ba3;
-  --accent-weak: #e4eff6;
-  --sel: #d5e7f2;
+  --accent: #2459a6;
+  --accent-hover: #194684;
+  --accent-2: #2459a6;
+  --accent-weak: #eff6ff;
+  --sel: #bfd9fb;
   --hot: #c2410c;
   --text-secondary: #344054;
   --text-soft: #475467;
@@ -33,14 +34,46 @@
   --card-shadow: 0 2px 6px rgba(0, 0, 0, 0.11);
   --card-shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.16);
   --check-surface: rgba(255, 255, 255, 0.92);
-  --accent-icon: #225b79;
-  --selected-indicator: transparent;
+  --accent-icon: #2459a6;
+  --selected-indicator: #2459a6;
   --r: 8px;
+  --dialog-border: #8493a6;
+  --ui-font-size: 14px;
+  --ui-small-size: 13px;
+  --dialog-title-size: 16px;
+  --dialog-title-weight: 600;
+  --dialog-action-gap: 10px;
+  --dialog-backdrop: rgba(16, 24, 40, 0.52);
+  --danger-fill: #b42318;
+  --danger-fill-hover: #911b13;
+  --danger-on-fill: #fff;
+  --pdf-workspace: #788391;
+  --pdf-toolbar: #343e4c;
+  --pdf-control: #465363;
+  --pdf-control-hover: #56677b;
+  --pdf-control-border: #a4b1c2;
+  --pdf-toolbar-text: #f8fafc;
+  --pdf-focus: #a6ceff;
+  --toolbar-border: #78879b;
+  --selection-strong: #2459a6;
+  --selection-on-strong: #fff;
+  --selection-edge: #173c77;
+  --toolbar-control-size: 34px;
+  --toolbar-icon-size: 20px;
+  --navigation-row-inset: 6px;
+  --navigation-disclosure-width: 20px;
+  --navigation-disclosure-gap: 2px;
+  --navigation-row-padding: 2px;
+  --navigation-icon-size: 20px;
+  --navigation-label-gap: 6px;
+  --navigation-icon-offset: calc(
+    var(--navigation-row-padding) + var(--navigation-disclosure-width) + var(--navigation-disclosure-gap)
+  );
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
   --shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.18), 0 2px 6px rgba(16, 24, 40, 0.08);
   color-scheme: light;
   font:
-    14px/1.45 system-ui,
+    var(--ui-font-size)/1.45 system-ui,
     -apple-system,
     'Segoe UI',
     Roboto,
@@ -58,12 +91,24 @@
   --line2: #263954;
   --text: #e8f1ff;
   --muted: #afc1d7;
-  --accent: #235896;
-  --accent-2: #84b9ff;
-  --accent-icon: #84b9ff;
-  --selected-indicator: #84b9ff;
-  --accent-weak: #243e5c;
-  --sel: #294d70;
+  --dialog-border: #849ab5;
+  --dialog-backdrop: rgba(0, 0, 0, 0.62);
+  --danger-fill: #a92b23;
+  --danger-fill-hover: #8f231d;
+  --pdf-workspace: #252f40;
+  --pdf-toolbar: #172235;
+  --pdf-control: #33465e;
+  --pdf-control-hover: #405774;
+  --toolbar-border: #7189a5;
+  --selection-strong: #2b5b9e;
+  --selection-edge: #79b4ff;
+  --accent: #2b5b9e;
+  --accent-hover: #24518f;
+  --accent-2: #79b4ff;
+  --accent-icon: #93c5fd;
+  --selected-indicator: #79b4ff;
+  --accent-weak: #223753;
+  --sel: #2c4e7e;
   --hot: #a93c19;
   --text-secondary: #d2e2f5;
   --text-soft: #c4d4e8;
@@ -80,7 +125,6 @@
   --demo-paper: #e1dfd5;
   --demo-paper-label: #475467;
   --demo-preview-inset: 8px;
-  --card-action-surface: var(--panel);
   --folder-start: #273d58;
   --folder-end: #1c3048;
   --folder-icon: #a9bad0;

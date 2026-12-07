@@ -3,6 +3,7 @@ import type { DragEvent } from 'react';
 import type { Topic } from '../topics/topic.types';
 import type { DocumentWorkspace } from './useDocumentWorkspace';
 import { canMoveDocuments } from './documentOperations';
+import { documentActionLimit, documentLimitMessage } from './documentBatchPolicy';
 const mime = 'application/x-minidoc-docs';
 /** Internal session only; payload must exactly match the locally recorded document IDs. */
 export function useDocumentDrag(
@@ -11,6 +12,7 @@ export function useDocumentDrag(
   cancelTopicDrag: () => void,
   onMoved: (id: string) => void,
   navigationRevision?: { readonly current: number },
+  requireTrashVersion = true,
 ) {
   const session = useRef<readonly string[] | null>(null);
   const versions = useRef<ReadonlyMap<string, string>>(new Map());
@@ -22,21 +24,24 @@ export function useDocumentDrag(
     return (
       enabled &&
       !!ids?.length &&
-      ids.length <= 100 &&
+      ids.length <= documentActionLimit &&
       types.includes(mime) &&
       !types.includes('Files') &&
       !types.includes('application/x-minidoc-topic') &&
       ids.every(
-        (id) => workspace.visible.some((doc) => doc.id === id) && !!versions.current.get(id),
+        (id) =>
+          workspace.visible.some((doc) => doc.id === id) &&
+          (!requireTrashVersion || !!versions.current.get(id)),
       )
     );
   };
+  function clear() {
+    session.current = null;
+    versions.current = new Map();
+    setTarget(null);
+    setTrashTarget(false);
+  }
   useEffect(() => {
-    const clear = () => {
-      session.current = null;
-      setTarget(null);
-      setTrashTarget(false);
-    };
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') clear();
     };
@@ -56,12 +61,19 @@ export function useDocumentDrag(
     };
   }, []);
   return {
+    cancel: clear,
     target,
     trashTarget,
     start(id: string, transfer: DataTransfer) {
       cancelTopicDrag();
       const ids = workspace.selected.includes(id) ? workspace.selected : [id];
-      if (!workspace.visible.some((doc) => doc.id === id)) return;
+      if (!workspace.visible.some((doc) => doc.id === id)) return false;
+      if (ids.length > documentActionLimit) {
+        clear();
+        workspace.setMessage(documentLimitMessage);
+        transfer.effectAllowed = 'none';
+        return false;
+      }
       if (!workspace.selected.includes(id)) workspace.select(id, {});
       session.current = ids;
       versions.current = new Map(
@@ -73,6 +85,7 @@ export function useDocumentDrag(
       setTrashTarget(false);
       transfer.setData(mime, JSON.stringify(ids));
       transfer.effectAllowed = 'move';
+      return true;
     },
     handles(transfer: DataTransfer) {
       return session.current !== null || Array.from(transfer.types ?? []).includes(mime);
@@ -100,7 +113,7 @@ export function useDocumentDrag(
     dropTrash(
       transfer: DataTransfer,
       enabled: boolean,
-      move: (items: { id: string; etag: string }[]) => void,
+      move: (items: { id: string; etag?: string }[]) => void,
     ) {
       const ids = session.current;
       const valid =
@@ -112,7 +125,7 @@ export function useDocumentDrag(
       setTarget(null);
       setTrashTarget(false);
       if (!valid || !ids) return false;
-      move(ids.map((id) => ({ id, etag: versions.current.get(id)! })));
+      move(ids.map((id) => ({ id, etag: versions.current.get(id) || undefined })));
       return true;
     },
     leave(id: string, event: DragEvent<HTMLElement>) {

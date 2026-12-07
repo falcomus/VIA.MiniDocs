@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { buildIdentification, buildInfo, buildLabel } from '../../buildInfo';
+import packageInfo from '../../../package.json';
 import { applyTheme, readTheme, resolveTheme, THEME_KEY } from './theme';
 
 let dark = false;
@@ -217,4 +219,16 @@ it('erhält Tagzuordnung, Themenwechsel und Verschiebe-Undo beim Theme-Wechsel',
   expect(
     within(document.querySelector<HTMLElement>('[data-document-id="demo-1"]')!).getByText('Idee'),
   ).toBeInTheDocument();
+});
+
+it('identifiziert denselben Frontend-Build in Kopfzeile und Einstellungen', () => {
+  render(<App />);
+  expect(buildInfo.version).toBe(packageInfo.version);
+  expect(buildInfo.buildId).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  const header = screen.getByRole('banner');
+  expect(within(header).getByTitle(buildIdentification)).toHaveTextContent(
+    `v${buildInfo.version} · ${buildLabel} ${buildInfo.buildId.slice(0, 8)}`,
+  );
+  open();
+  expect(screen.getByText(buildIdentification, { exact: true })).toBeVisible();
 });

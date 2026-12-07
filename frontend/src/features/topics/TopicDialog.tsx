@@ -156,6 +156,7 @@ export function TopicDialog({
             Abbrechen
           </button>
           <button
+            className={dialog.kind === 'delete' ? styles.danger : styles.primary}
             type={dialog.kind === 'delete' ? 'button' : 'submit'}
             form={dialog.kind === 'delete' ? undefined : 'topic-form'}
             onClick={dialog.kind === 'delete' ? () => onSubmit(value) : undefined}

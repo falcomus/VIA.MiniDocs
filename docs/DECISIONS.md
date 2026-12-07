@@ -1,3 +1,5 @@
+> Der [Masterplan](MASTERPLAN.md) ordnet die Umsetzung und Abnahme zu. Die fachlichen und technischen Vorgaben dieses Dokuments bleiben verbindlich.
+
 # Architekturentscheidungen V1.0
 
 Diese Datei ist die zentrale Quelle für ADR-Kennungen, Inhalte und Freigabestatus. Freigaben sind keine Implementierungs-, Deployment- oder Produktivfreigabe. Siehe [Gesamtarchitektur](ARCHITECTURE.md) und [VIA.Docs-API](VIA-DOCS-API.md).

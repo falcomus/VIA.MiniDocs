@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within, cleanup } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { Highlight } from './Highlight';
+import { parseSearchQuery } from './search';
 import { localToday } from './useSearchState';
 function input() {
   return screen.getByRole('searchbox', { name: 'Dokumente suchen' });
@@ -100,6 +101,10 @@ describe('Such- und Filteroberfläche', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
     fireEvent.change(screen.getByLabelText('Bereich'), { target: { value: 'topic' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Projekt' }));
+    expect(screen.getByRole('button', { name: 'Filter' })).toHaveAttribute(
+      'aria-description',
+      'Filter aktiv',
+    );
     fireEvent.change(screen.getByLabelText('Von'), { target: { value: '2026-10-29' } });
     fireEvent.change(screen.getByLabelText('Bis'), { target: { value: '2026-10-29' } });
     expect(ids()).toEqual(['demo-3']);
@@ -107,6 +112,7 @@ describe('Such- und Filteroberfläche', () => {
     expect(screen.getByText('Keine Treffer')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Filter zurücksetzen' }));
     expect(screen.queryByText('Keine Treffer')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filter' })).not.toHaveAttribute('aria-description');
   });
   it('setzt Datumspresets mit einem festen lokalen Datum und meldet ungültigen Bereich', () => {
     vi.useFakeTimers();
@@ -168,6 +174,15 @@ describe('Such- und Filteroberfläche', () => {
     expect(container.querySelectorAll('mark')[1]).toHaveTextContent('École');
     expect(container.querySelector('b')).toBeNull();
     expect(container).toHaveTextContent('A😀 Fru\u0308h <b>École</b>');
+  });
+  it('markiert das griechische Schluss-Sigma wie die Suche im ganzen Wort', () => {
+    const text = 'ΟΣ – Früh';
+    const { container } = render(<Highlight text={text} terms={parseSearchQuery('ος FRUH')} />);
+    expect(Array.from(container.querySelectorAll('mark'), (mark) => mark.textContent)).toEqual([
+      'ΟΣ',
+      'Früh',
+    ]);
+    expect(container.textContent).toBe(text);
   });
   it('ermittelt lokale Kalendertage ohne UTC-Verschiebung', () => {
     expect(localToday(new Date(2026, 0, 1, 0, 1))).toBe('2026-01-01');

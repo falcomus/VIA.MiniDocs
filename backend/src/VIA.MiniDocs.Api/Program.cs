@@ -2,12 +2,14 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.OpenApi;
+using VIA.MiniDocs.Api.Operations;
 using VIA.MiniDocs.Api.Security;
 using VIA.MiniDocs.Infrastructure.ViaDocs;
 
 var localOperation = args is ["--bootstrap-administrator"] or ["--cleanup-sessions"];
 var builder = WebApplication.CreateBuilder(localOperation ? [] : args);
 builder.Services.AddProblemDetails();
+builder.Services.AddMiniDocsHealth();
 builder.Services.AddViaDocs(builder.Configuration);
 builder.AddMiniDocsSecurity(localOperation);
 if (!localOperation)
@@ -246,9 +248,12 @@ if (app.Environment.IsProduction() && app.Environment.WebRootFileProvider.GetFil
 }
 app.UseRouting();
 app.UseMiddleware<SessionMiddleware>();
+app.UseMiniDocsApiDocumentation();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<SessionAntiforgeryMiddleware>();
+app.MapMiniDocsDiscovery();
+app.MapMiniDocsHealth();
 app.MapMiniDocsSessions();
 app.MapD4B();
 app.MapD4C();

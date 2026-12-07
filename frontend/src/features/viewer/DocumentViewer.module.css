@@ -3,10 +3,7 @@
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(16, 24, 40, 0.65);
-  display: grid;
-  place-items: center;
-  padding: 14px;
+  background: var(--panel);
 }
 .standalone {
   height: 100%;
@@ -19,21 +16,16 @@
   display: flex;
   flex-direction: column;
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: var(--shadow-lg);
+  min-height: 0;
   overflow: hidden;
-}
-.standalone .viewer {
-  border: 0;
-  border-radius: 0;
 }
 .header {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: none;
   min-height: 42px;
-  padding: 5px 10px;
+  padding: 4px 10px;
   border-bottom: 1px solid var(--line);
 }
 .header h1 {
@@ -43,23 +35,29 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
+  color: var(--text);
 }
 .documentNavigation,
 .headerActions {
   display: flex;
   align-items: center;
   flex: none;
-  gap: 5px;
+  gap: 6px;
+  max-width: 100%;
 }
 .headerActions {
   margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .documentCounter {
-  margin-right: 3px;
-  color: var(--success);
-  font-size: 12px;
+  min-width: 42px;
+  padding-inline: 3px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -68,7 +66,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 30px;
+  min-height: var(--toolbar-control-size);
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel);
@@ -76,23 +74,57 @@
   cursor: pointer;
 }
 .iconButton {
-  width: 30px;
+  width: var(--toolbar-control-size);
   padding: 0;
-  font-size: 21px;
+  font-size: 20px;
   line-height: 1;
 }
 .actionButton {
   gap: 6px;
   padding: 0 9px;
   text-decoration: none;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
   white-space: nowrap;
 }
 .iconButton:hover:not(:disabled),
-.actionButton:hover {
+.actionButton:hover:not(:disabled) {
   background: var(--surface-hover);
+  border-color: var(--accent-2);
 }
-.iconButton:disabled {
+.downloadButton {
+  padding-inline: 10px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.downloadButton:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  box-shadow: var(--shadow);
+}
+.newTabButton,
+.closeButton {
+  border-color: transparent;
+  background: transparent;
+}
+.closeButton {
+  margin-left: 2px;
+}
+.closeButton:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.previousIcon {
+  transform: rotate(180deg);
+}
+.iconButton:focus-visible,
+.actionButton:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.iconButton:disabled,
+.actionButton:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -100,13 +132,61 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
-  min-height: 36px;
-  padding: 5px 12px;
+  flex: none;
+  gap: 4px 8px;
+  min-height: 38px;
+  padding: 3px 10px;
   color: var(--muted);
   background: var(--surface-filter);
   border-bottom: 1px solid var(--line);
   font-size: 12px;
+}
+.metadataEditor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-filter);
+  flex: none;
+}
+.metadataEditor label {
+  display: grid;
+  gap: 3px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.metadataEditor label:first-child {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.metadataEditor input {
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--dialog-border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+}
+.metadataEditor .saveMetadata {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--selection-on-strong);
+}
+.metadataEditor .saveMetadata:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.metadataEditor input:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.metadataEditor p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text);
 }
 .metaLabel {
   font-size: 11px;
@@ -120,9 +200,10 @@
 }
 .topicSelect {
   max-width: 260px;
-  min-height: 28px;
-  margin-left: 10px;
-  border: 1px solid var(--line);
+  min-height: 32px;
+  margin-left: 8px;
+  padding: 3px 8px;
+  border: 1px solid var(--dialog-border);
   border-radius: 6px;
   background: var(--panel);
   color: var(--text);
@@ -152,15 +233,28 @@
 }
 .body {
   display: grid;
-  grid-template-columns: minmax(0, var(--split)) 6px minmax(0, 1fr);
+  grid-template-columns: minmax(0, var(--split)) 10px minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
 .splitter {
-  background: var(--line);
+  position: relative;
+  background: var(--surface-header);
+  border-inline: 1px solid var(--toolbar-border);
   cursor: col-resize;
   touch-action: none;
   user-select: none;
+}
+.splitter::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 34px;
+  border-radius: 3px;
+  background: var(--accent-icon);
+  transform: translate(-50%, -50%);
+  content: '';
 }
 .splitter:hover,
 .splitter:focus-visible {
@@ -172,10 +266,11 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  background: #5d6168;
+  background: var(--pdf-workspace);
+  color: var(--pdf-toolbar-text);
 }
 .pages:focus-visible {
-  outline: 2px solid #c4e8ff;
+  outline: 2px solid var(--accent-2);
   outline-offset: -2px;
 }
 .pageControls {
@@ -185,12 +280,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
-  min-height: 36px;
-  padding: 5px 10px;
-  background: #43474d;
-  color: #e8eaee;
-  font-size: 12px;
+  gap: 4px 8px;
+  min-height: 38px;
+  padding: 3px 8px;
+  background: var(--pdf-toolbar);
+  color: var(--pdf-toolbar-text);
+  border-bottom: 1px solid var(--pdf-control-border);
+  font-size: 13px;
 }
 .zoomControls,
 .pageNavigation {
@@ -201,24 +297,26 @@
 }
 .pageNavigation {
   margin-left: auto;
+  gap: 12px;
 }
 .toolbarButton {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  border: 1px solid var(--pdf-control-border);
+  border-radius: 6px;
+  background: var(--pdf-control);
+  color: var(--pdf-toolbar-text);
   cursor: pointer;
   font-size: 18px;
   line-height: 1;
 }
 .toolbarButton:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--pdf-control-hover);
+  border-color: var(--pdf-focus);
 }
 .toolbarButton:disabled {
   opacity: 0.45;
@@ -226,7 +324,7 @@
 }
 .zoomSlider {
   width: 108px;
-  accent-color: #9cc9e2;
+  accent-color: var(--pdf-focus);
 }
 .zoomValue {
   min-width: 46px;
@@ -236,29 +334,45 @@
 .pagePicker {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 10px;
   white-space: nowrap;
 }
 .pagePicker select {
-  max-width: 62px;
-  min-height: 28px;
-  border: 1px solid #7a818c;
-  border-radius: 5px;
-  padding: 2px 3px;
-  background: #43474d;
-  color: #fff;
+  min-width: 64px;
+  max-width: 100px;
+  min-height: 32px;
+  border: 1px solid var(--pdf-control-border);
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: var(--pdf-control);
+  color: var(--pdf-toolbar-text);
+  color-scheme: dark;
+}
+@media (max-width: 600px) {
+  .pageNavigation {
+    gap: 6px;
+  }
+  .pagePicker {
+    gap: 5px;
+  }
 }
 .pageLoading {
   font-size: 12px;
 }
 .pageViewport {
   min-height: 0;
-  padding: 18px;
+  padding: 8px;
+}
+.iconButton > svg,
+.actionButton > svg,
+.toolbarButton > svg {
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
 }
 .toolbarButton:focus-visible,
 .zoomSlider:focus-visible,
 .pagePicker select:focus-visible {
-  outline: 2px solid #c4e8ff;
+  outline: 2px solid var(--pdf-focus);
   outline-offset: 2px;
 }
 .page {
@@ -272,6 +386,32 @@
 .page pre {
   white-space: pre-wrap;
   font: inherit;
+}
+.unavailable {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  background: var(--bg);
+  color: var(--text);
+}
+.unavailable h1,
+.unavailable p {
+  margin: 0;
+}
+.unavailable p {
+  max-width: 480px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.unavailableIcon {
+  width: 40px;
+  height: 40px;
+  color: var(--accent-icon);
 }
 @media (max-width: 700px) {
   .body {
@@ -293,9 +433,6 @@
   }
 }
 @media (max-width: 600px) {
-  .backdrop {
-    padding: 4px;
-  }
   .header,
   .meta {
     padding: 5px 8px;
@@ -304,9 +441,10 @@
     flex-wrap: wrap;
   }
   .header h1 {
-    flex-basis: calc(100% - 72px);
+    flex-basis: calc(100% - 150px);
   }
   .headerActions {
+    flex: 1 1 100%;
     margin-left: auto;
   }
   .pageControls {

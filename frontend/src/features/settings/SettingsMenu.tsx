@@ -3,12 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useTheme } from './useTheme';
 import type { ThemeMode } from './theme';
+import { buildIdentification } from '../../buildInfo';
 import styles from './SettingsMenu.module.css';
 export function SettingsMenu({
   onManageTags,
+  onDemoReset,
   openingMode,
   onOpeningModeChange,
 }: {
+  readonly onDemoReset?: () => void;
   readonly onManageTags: () => void;
   readonly openingMode: OpeningMode;
   readonly onOpeningModeChange: (mode: OpeningMode) => void;
@@ -38,10 +41,10 @@ export function SettingsMenu({
       document.removeEventListener('keydown', escape);
     };
   }, [open]);
-  const choices: readonly [ThemeMode, string][] = [
-    ['light', 'Hell'],
-    ['dark', 'Dunkel'],
-    ['system', 'System'],
+  const choices: readonly [ThemeMode, string, 'sun' | 'moon' | 'monitor'][] = [
+    ['light', 'Hell', 'sun'],
+    ['dark', 'Dunkel', 'moon'],
+    ['system', 'System', 'monitor'],
   ];
   return (
     <div className={styles.root} ref={root}>
@@ -49,6 +52,7 @@ export function SettingsMenu({
         ref={gear}
         type="button"
         className={styles.gear}
+        title="Einstellungen"
         aria-label="Einstellungen"
         aria-expanded={open}
         aria-controls="settings-panel"
@@ -62,7 +66,7 @@ export function SettingsMenu({
           <fieldset>
             <legend>Darstellung</legend>
             <div className={styles.choices}>
-              {choices.map(([value, label]) => (
+              {choices.map(([value, label, icon]) => (
                 <label key={value}>
                   <input
                     ref={mode === value ? first : undefined}
@@ -72,6 +76,7 @@ export function SettingsMenu({
                     checked={mode === value}
                     onChange={() => setMode(value)}
                   />
+                  <Icon name={icon} />
                   <span>{label}</span>
                 </label>
               ))}
@@ -82,10 +87,10 @@ export function SettingsMenu({
             <div className={styles.choices}>
               {(
                 [
-                  ['overlay', 'Im Overlay'],
-                  ['tab', 'In neuem Tab'],
+                  ['overlay', 'Im Overlay', 'overlay'],
+                  ['tab', 'In neuem Tab', 'external'],
                 ] as const
-              ).map(([value, label]) => (
+              ).map(([value, label, icon]) => (
                 <label key={value}>
                   <input
                     type="radio"
@@ -93,7 +98,8 @@ export function SettingsMenu({
                     checked={openingMode === value}
                     onChange={() => onOpeningModeChange(value)}
                   />
-                  {label}
+                  <Icon name={icon} />
+                  <span>{label}</span>
                 </label>
               ))}
             </div>
@@ -106,8 +112,24 @@ export function SettingsMenu({
               onManageTags();
             }}
           >
-            Tags verwalten
+            <Icon name="tag" />
+            <span>Tags verwalten</span>
+            <Icon name="chevron" />
           </button>
+          {onDemoReset && (
+            <button
+              type="button"
+              className={styles.manage}
+              onClick={() => {
+                setOpen(false);
+                gear.current?.focus();
+                onDemoReset();
+              }}
+            >
+              Demo-Daten neu laden
+            </button>
+          )}
+          <p className={styles.buildInfo}>{buildIdentification}</p>
         </section>
       )}
     </div>

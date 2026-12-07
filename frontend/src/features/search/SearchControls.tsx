@@ -17,6 +17,9 @@ export function SearchControls({
   const input = useRef<HTMLInputElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
   const { criteria } = search;
+  const filtersActive = !!(
+    criteria.from || criteria.to || criteria.tagIds.length || criteria.scope === 'topic'
+  );
   const update = (patch: Partial<SearchState>) => onChange({ ...criteria, ...patch });
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -92,12 +95,19 @@ export function SearchControls({
           <button
             ref={filterButton}
             className={styles.button}
+            aria-label="Filter"
+            aria-description={filtersActive ? 'Filter aktiv' : undefined}
             aria-expanded={search.filterOpen}
             aria-controls="search-filter"
             onClick={() => search.setFilterOpen(!search.filterOpen)}
           >
             <Icon name="filter" />
             Filter
+            {filtersActive && (
+              <span className={styles.filterIndicator} aria-hidden="true">
+                aktiv
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -114,7 +124,7 @@ export function SearchControls({
           }}
         >
           <div className={styles.group}>
-            <span>Zeitraum</span>
+            <span className={styles.groupTitle}>Zeitraum</span>
             <label>
               Von{' '}
               <input
@@ -131,49 +141,73 @@ export function SearchControls({
                 onChange={(event) => update({ to: event.target.value })}
               />
             </label>
-            <button onClick={() => update(datePreset('12m', localToday(new Date())))}>
+            <button
+              className={styles.filterAction}
+              onClick={() => update(datePreset('12m', localToday(new Date())))}
+            >
               12 Monate
             </button>
-            <button onClick={() => update(datePreset('year', localToday(new Date())))}>
+            <button
+              className={styles.filterAction}
+              onClick={() => update(datePreset('year', localToday(new Date())))}
+            >
               Dieses Jahr
             </button>
           </div>
-          <fieldset className={styles.group}>
-            <legend>Tags (alle müssen passen)</legend>
-            {tags.map((tag) => (
-              <label key={tag.id}>
-                <input
-                  type="checkbox"
-                  checked={criteria.tagIds.includes(tag.id)}
-                  onChange={(event) =>
-                    update({
-                      tagIds: event.target.checked
-                        ? [...criteria.tagIds, tag.id]
-                        : criteria.tagIds.filter((id) => id !== tag.id),
-                    })
-                  }
-                />
-                {tag.name}
-              </label>
-            ))}
+          <fieldset className={styles.tagGroup}>
+            <legend className={styles.srOnly}>Tags (alle müssen passen)</legend>
+            <div className={styles.tagChoices}>
+              <span className={styles.groupTitle} aria-hidden="true">
+                Tags (alle müssen passen)
+              </span>
+              {tags.map((tag) => (
+                <label key={tag.id} className={styles.tagChoice}>
+                  <input
+                    type="checkbox"
+                    checked={criteria.tagIds.includes(tag.id)}
+                    onChange={(event) =>
+                      update({
+                        tagIds: event.target.checked
+                          ? [...criteria.tagIds, tag.id]
+                          : criteria.tagIds.filter((id) => id !== tag.id),
+                      })
+                    }
+                  />
+                  <span
+                    className={styles.tagDot}
+                    style={{ backgroundColor: tag.color }}
+                    aria-hidden="true"
+                  />
+                  {tag.name}
+                  <Icon name="check" className={styles.tagCheck} />
+                </label>
+              ))}
+            </div>
           </fieldset>
-          <label className={styles.group}>
-            Bereich{' '}
-            <select
-              value={criteria.scope}
-              onChange={(event) =>
-                update({ scope: event.target.value === 'topic' ? 'topic' : 'all' })
-              }
+          <div className={styles.group}>
+            <label>
+              <span className={styles.groupTitle}>Bereich</span>
+              <select
+                value={criteria.scope}
+                onChange={(event) =>
+                  update({ scope: event.target.value === 'topic' ? 'topic' : 'all' })
+                }
+              >
+                <option value="all">Alle Themen</option>
+                <option value="topic">Aktuelles Thema inkl. Unterthemen</option>
+              </select>
+            </label>
+            <button
+              className={`${styles.filterAction} ${styles.resetAction}`}
+              onClick={() => update({ from: '', to: '', tagIds: [], scope: 'all' })}
             >
-              <option value="all">Alle Themen</option>
-              <option value="topic">Aktuelles Thema inkl. Unterthemen</option>
-            </select>
-          </label>
-          <button onClick={() => update({ from: '', to: '', tagIds: [], scope: 'all' })}>
-            Filter zurücksetzen
-          </button>
+              <Icon name="x" /> Filter zurücksetzen
+            </button>
+          </div>
           {criteria.from && criteria.to && criteria.from > criteria.to && (
-            <span role="alert">Das Startdatum liegt nach dem Enddatum.</span>
+            <span className={styles.filterError} role="alert">
+              Das Startdatum liegt nach dem Enddatum.
+            </span>
           )}
         </div>
       )}

@@ -4,6 +4,8 @@ import { App } from '../../App';
 import { demoDocuments } from '../documents/demoDocuments';
 import { startPage, viewerUrl } from './viewerModel';
 import { StandaloneViewer } from './StandaloneViewer';
+import { DocumentViewer } from './DocumentViewer';
+import { demoDocumentSource } from './viewerModel';
 
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-document-id="${id}"]`)!;
 const viewer = () =>
@@ -235,4 +237,43 @@ it('meldet einen Fehler beim Öffnen eines Browser-Tabs', () => {
   expect(screen.getByRole('status', { name: 'Statusmeldung' })).toHaveTextContent(
     'konnte nicht geöffnet',
   );
+});
+
+it('bearbeitet Titel und Datum im Demo-Viewer und schützt Entwürfe bei Navigation und F5', async () => {
+  render(<App />);
+  fireEvent.doubleClick(row('demo-1'));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Titel und Datum bearbeiten' }));
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Titel' }), { target: { value: 'Neuer Titel' } });
+  fireEvent.change(within(dialog).getByLabelText('Dokumentdatum'), { target: { value: '2026-12-07' } });
+  const unload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Schließen' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+  expect(within(dialog).getByRole('textbox', { name: 'Titel' })).toHaveValue('Neuer Titel');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Schließen' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Speichern' }));
+  expect(await screen.findByText('Neuer Titel')).toBeInTheDocument();
+  expect(within(row('demo-1')).getByText(/07.12.2026/)).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('bewahrt den Metadatenentwurf bei Versionskonflikt und schreibt nicht mit neuer ETag', async () => {
+  const first = { ...demoDocuments[0], etag: '"1"' };
+  const save = vi.fn(async () => false);
+  const props = { session: { id: first.id, ids: [first.id], hits: {} }, topics: [], tags: [],
+    getSource: demoDocumentSource, onClose: vi.fn(), onEditTranscript: vi.fn(), onMoveTopic: vi.fn(), onSaveMetadata: save };
+  const view = render(<DocumentViewer {...props} documents={[first]} />);
+  const ui = within(screen.getByRole('dialog'));
+  fireEvent.click(ui.getByRole('button', { name: 'Titel und Datum bearbeiten' }));
+  fireEvent.change(ui.getByRole('textbox', { name: 'Titel' }), { target: { value: 'Entwurf' } });
+  fireEvent.click(ui.getByRole('button', { name: 'Speichern' }));
+  expect(await ui.findByText(/Speicherung nicht bestätigt/)).toBeInTheDocument();
+  expect(save).toHaveBeenCalledOnce();
+  view.rerender(<DocumentViewer {...props} documents={[{ ...first, etag: '"2"', title: 'Serverstand' }]} />);
+  fireEvent.click(ui.getByRole('button', { name: 'Speichern' }));
+  expect(ui.getByText(/Dokumentstand hat sich geändert/)).toBeInTheDocument();
+  expect(ui.getByRole('textbox', { name: 'Titel' })).toHaveValue('Entwurf');
+  expect(save).toHaveBeenCalledOnce();
 });

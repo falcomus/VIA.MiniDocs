@@ -1,6 +1,10 @@
 # VIA.MiniDocs
 
-React-/TypeScript-Demo zur Verwaltung von Notizen und lokalen PDFs. Die Demo nutzt Daten im Arbeitsspeicher. Im Backend sind das D1-Fundament und die D2-Persistenz mit PostgreSQL und verbindlichen Schreibgrenzen implementiert. D2 ist im geprüften Stand unabhängig technisch abgenommen (Note 1−, 26.11.2026); der [D2-06-Nachweis](docs/D2-06-VERIFICATION.md) dokumentiert Umfang und Grenzen. Die fachliche API, die VIA.Docs-Anbindung und die KU-Gesamtabnahme stehen aus.
+VIA.MiniDocs verwaltet PDFs und seitenbezogene Transkripte mit Themen, Tags und Suche. Die lokale Demo arbeitet mit fiktiven Daten und hält Änderungen im Arbeitsspeicher. Die persistente Anwendung nutzt ASP.NET Core und PostgreSQL für Konten, Metadaten und Transkripte. Die serverseitige VIA.Docs-Anbindung für PDF-Originale und Vorschauen ist implementiert. Die abschließende Zielserver- und KU-Gesamtabnahme sowie die Produktivfreigabe stehen aus. Der [Masterplan](docs/MASTERPLAN.md) führt seit der Baseline-Freigabe vom 04.12.2026 Aufgaben und Status.
+
+## Serverzugänge und Betrieb
+
+Die bestätigten Testserver-Adressen, Zugangsvoraussetzungen für Swagger/OpenAPI, Health-Verträge und noch offene Betriebsnachweise stehen in [Server & Access URLs](docs/SMMTAK03-VERIFICATION.md#server--access-urls). Der Masterplan bleibt die Statusquelle.
 
 ## Lokal starten
 
@@ -12,7 +16,7 @@ npm run check
 npm run dev -- --mode demo
 ```
 
-Vite zeigt die lokale Adresse; `Strg+C` beendet den Server. `npm run check` prüft Formatierung, TypeScript, ESLint, Stylelint, Vitest und Build. Der Demo-Modus wird ausschließlich mit `--mode demo` aktiviert. Der Standardmodus zeigt die Anmeldung und verwendet keine Demo-Daten.
+Vite zeigt die lokale Adresse; `Strg+C` beendet den Server. `npm run check` prüft TypeScript, ESLint, Stylelint, Vitest und Build. Prettier bleibt optional; die freiwillige Prüfung und Formatierung sind in den [Engineering-Standards](docs/ENGINEERING-STANDARDS.md#automatische-frontend-formatierung) beschrieben. Der Demo-Modus wird ausschließlich mit `--mode demo` aktiviert. Der Standardmodus zeigt die Anmeldung und verwendet keine Demo-Daten.
 
 ## Lokaler Demo-Datenbestand
 
@@ -89,12 +93,13 @@ Die vollständige Backendsuite umfasst seit D2 PostgreSQL-Integrationstests. Doc
 ## Dokumentationswegweiser
 
 - [AGENTS.md](AGENTS.md): verbindliche Arbeitsregeln.
-- [Masterplan](docs/MASTERPLAN.md) und [Tickets](docs/TICKETS.md): aktueller Stand, Planung und offene Abnahmen.
+- [Masterplan](docs/MASTERPLAN.md): seit 04.12.2026 führender Stand. [Tickets](docs/TICKETS.md) bleiben Detail- und Nachweisreferenz.
 - [Engineering-Standards](docs/ENGINEERING-STANDARDS.md) und [Definition of Done](docs/DEFINITION-OF-DONE.md): Qualitäts- und Abnahmeregeln.
+- [KI-Entwicklungsstrategie](docs/AI-DEVELOPMENT-STRATEGY.md): gebündelte Aufträge, lokale Verifikation und kontrollierte Integration.
 - [Architektur](docs/ARCHITECTURE.md): Frontend-Bestand, Backend-Zielbild, Sicherheit und Datenmodell.
 - [Entscheidungen](docs/DECISIONS.md): maßgebliche ADRs und Freigabestatus.
 - [VIA.Docs-API](docs/VIA-DOCS-API.md): statischer Quellstand und nicht verifiziertes Deployment.
 - [D2-06-Nachweis](docs/D2-06-VERIFICATION.md): Korrekturen des unabhängigen Nachreviews, Testabdeckung und Verifikationsprotokolle. [D2-05-Nachweis](docs/D2-05-VERIFICATION.md) dokumentiert den vorherigen Stand.
 - [D4-A-Nachweis](docs/D4-A-VERIFICATION.md) dokumentiert das lokale Sicherheitsfundament mit Session- und Bootstrap-Prüfungen.
 
-Die früheren Architekturdateien unter `docs/architecture/` sind historische Ausgangsfassungen beziehungsweise Nachweise. Der [historische Ticketkatalog](docs/TICKETS-ARCHIV.md) bewahrt frühere Detailnachweise; aktuelle Aufgaben stehen in `TICKETS.md`. Die [PDF-Entscheidung](docs/architecture/M6-C-PDF-ENTSCHEIDUNG.md) bleibt als fachlicher Nachweis für Abgrenzung und Abnahme erhalten. Die lokale KU-Originalreferenz wird nicht veröffentlicht.
+Die früheren Architekturdateien unter `docs/architecture/` sind historische Ausgangsfassungen beziehungsweise Nachweise. Der [historische Ticketkatalog](docs/TICKETS-ARCHIV.md) bewahrt frühere Detailnachweise; Nach Freigabe führt `docs/MASTERPLAN.md` den Aufgabenstand. Frühere Tickets bleiben als Detailreferenz erhalten. Die [PDF-Entscheidung](docs/architecture/M6-C-PDF-ENTSCHEIDUNG.md) bleibt als fachlicher Nachweis für Abgrenzung und Abnahme erhalten. Die lokale KU-Originalreferenz wird nicht veröffentlicht.

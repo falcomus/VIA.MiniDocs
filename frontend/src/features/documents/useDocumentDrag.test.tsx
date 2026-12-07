@@ -18,10 +18,10 @@ function transfer() {
     effectAllowed: 'all',
   } as unknown as DataTransfer;
 }
-function setup(count = 2, selected = true) {
+function setup(count = 2, selected = true, persistent = true) {
   const docs = Array.from({ length: count }, (_, i) => ({
     id: `d${i}`,
-    etag: `"${i}"`,
+    etag: persistent ? `"${i}"` : '',
     topicId: 'inbox',
   }));
   const workspace = {
@@ -32,7 +32,9 @@ function setup(count = 2, selected = true) {
     setMessage: vi.fn(),
     move: vi.fn(),
   } as unknown as DocumentWorkspace;
-  const hook = renderHook(() => useDocumentDrag(workspace, [], vi.fn(), vi.fn()));
+  const hook = renderHook(() =>
+    useDocumentDrag(workspace, [], vi.fn(), vi.fn(), undefined, persistent),
+  );
   return { ...hook, workspace, docs };
 }
 it('verwendet die Drag-Session und ursprünglichen ETags für die Papierkorbauswahl', () => {
@@ -59,6 +61,15 @@ it('zieht ein einzelnes nicht vorab ausgewähltes Dokument mit seinem ETag', () 
   act(() => result.current.start('d0', data));
   act(() => result.current.dropTrash(data, true, trash));
   expect(trash).toHaveBeenCalledWith([{ id: 'd0', etag: '"0"' }]);
+});
+it('akzeptiert lokal einen verzögerten Drop ohne ETag', () => {
+  const { result } = setup(2, false, false);
+  const data = transfer();
+  const trash = vi.fn();
+  act(() => result.current.start('d0', data));
+  act(() => expect(result.current.overTrash(data, true)).toBe(true));
+  act(() => expect(result.current.dropTrash(data, true, trash)).toBe(true));
+  expect(trash).toHaveBeenCalledWith([{ id: 'd0', etag: undefined }]);
 });
 it('akzeptiert genau 100 Dokumente als eine Auswahl', () => {
   const { result } = setup(100);
@@ -119,4 +130,14 @@ it('importiert externe Dateien nicht beim Drop auf den Papierkorb', async () => 
     });
   });
   expect(fetcher.mock.calls.every(([, init]) => !init || init.method === 'GET')).toBe(true);
+});
+
+it('startet bei 101 ausgewählten Dokumenten keine Drag-Session und meldet das Limit', () => {
+  const { result, workspace } = setup(101);
+  const data = transfer();
+  act(() => { expect(result.current.start('d0', data)).toBe(false); });
+  expect(data.types).toEqual([]);
+  expect(result.current.handles(data)).toBe(false);
+  expect(workspace.setMessage).toHaveBeenCalledWith('Bitte höchstens 100 Dokumente auswählen.');
+  expect(workspace.move).not.toHaveBeenCalled();
 });

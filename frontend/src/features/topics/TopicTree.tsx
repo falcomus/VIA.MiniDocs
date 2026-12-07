@@ -16,6 +16,8 @@ interface TopicTreeProps {
   readonly onRename?: (id: TopicId) => void;
   readonly onDelete?: (id: TopicId) => void;
   readonly onMoveDialog?: (id: TopicId) => void;
+  readonly onDownload?: (id: TopicId) => void;
+  readonly downloadBusy?: boolean;
   readonly documentDrag?: DocumentDrag;
   readonly dropNavigation?: { readonly id: TopicId } | null;
   readonly drag?: TopicDrag;
@@ -30,6 +32,8 @@ export function TopicTree({
   onRename,
   onDelete,
   onMoveDialog,
+  onDownload,
+  downloadBusy,
   drag,
   documentDrag,
   dropNavigation,
@@ -270,8 +274,12 @@ export function TopicTree({
               )}
             </>
           )}
-          <button role="menuitem" disabled>
-            <Icon name="download" /> Alle Dokumente als ZIP
+          <button
+            role="menuitem"
+            disabled={!onDownload || downloadBusy}
+            onClick={() => action(onDownload)}
+          >
+            <Icon name="download" /> Alle Dokumente als ZIP (inkl. Unterthemen)
           </button>
           {((!onNew && !onRename && !onDelete && !onMoveDialog) || menuTopic.systemKey) && (
             <button

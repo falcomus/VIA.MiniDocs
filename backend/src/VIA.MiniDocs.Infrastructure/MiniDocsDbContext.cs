@@ -33,9 +33,13 @@ public sealed class MiniDocsDbContext(DbContextOptions<MiniDocsDbContext> option
   public DbSet<UploadRequestTombstone> UploadRequestTombstones => Set<UploadRequestTombstone>();
   public DbSet<FileOperationReceipt> FileOperationReceipts => Set<FileOperationReceipt>();
 
+  // Match canonical spellings without rewriting stored original names.
+  public static string NormalizeFileName(string name) => throw new NotSupportedException();
+
   protected override void OnModelCreating(ModelBuilder builder)
   {
     base.OnModelCreating(builder);
+    builder.HasDbFunction(() => NormalizeFileName(string.Empty)).HasName("normalize").IsBuiltIn();
     builder.HasDefaultSchema("minidocs");
 
     // Naming is the only shared convention applied to Identity and domain properties.

@@ -1,7 +1,13 @@
+import { autoAssignPending } from './autoAssignPending';
+import { assignImportedPending } from './assignImportedPending';
+import { documentBatchError } from './documentBatchPolicy';
+import type { ImportOutcome } from './importResult';
+import { pendingUpload, uploadScope } from './uploadRecovery';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, errorMessage } from '../auth/api';
 import type { ApiClient } from '../auth/api';
 import type { DocumentSummary } from './document.types';
+import { metadataError, type DocumentMetadataChange } from './documentMetadata';
 import type { Topic } from '../topics/topic.types';
 import type { TagDefinition } from './tags';
 import type { components, paths } from '../../../../backend/contracts/fixture.generated';
@@ -195,7 +201,13 @@ export function usePersistentWorkspace(
   function etag(items: readonly DocumentItem[], id: string) {
     return items.find((row) => row.document.id === id)?.etag;
   }
+  function batchAllowed(count: number) {
+    const problem = documentBatchError(count);
+    if (problem) setError(problem);
+    return !problem;
+  }
   function applyMoves(items: Move[]) {
+    if (!batchAllowed(items.length)) return Promise.resolve(null);
     return run(async (signal) => {
       if (items.some((item) => !item.etag)) throw new ApiError(428, 'version_required');
       const { data } = await api.request<{ items: (DocumentItem & { previousTopicId: string })[] }>(
@@ -228,9 +240,9 @@ export function usePersistentWorkspace(
     ready: snapshot !== null,
     searchSource,
     trashScope: JSON.stringify([userId, workspaceId]),
-    trashDocuments: (items: readonly { id: string; etag?: string }[]) =>
-      run(async (signal) => {
-        if (!items.length || items.length > 100) throw new Error('Ungültige Auswahlgröße.');
+    trashDocuments: (items: readonly { id: string; etag?: string }[]) => {
+      if (!batchAllowed(items.length)) return Promise.resolve(null);
+      return run(async (signal) => {
         if (items.some((item) => !item.etag)) throw new ApiError(428, 'version_required');
         let changed = 0;
         const trashed = new Set<string>();
@@ -260,7 +272,8 @@ export function usePersistentWorkspace(
             return remaining?.length ? remaining : null;
           });
         return { changed, failed };
-      }),
+      });
+    },
     transcriptChanged: () => {
       const signal = current.current?.signal;
       if (signal && !signal.aborted) void refreshAfterRecovery(signal);
@@ -279,27 +292,130 @@ export function usePersistentWorkspace(
     documents,
     importFiles,
     // One workspace refresh per source file, not per imported PDF block.
-    createPendingTranscripts: (inputs: readonly TranscriptImport[]) =>
+    createPendingTranscripts: (
+      inputs: readonly TranscriptImport[],
+      operationSignal?: AbortSignal,
+      automaticTargets?: ReadonlyMap<TranscriptImport, string>,
+    ) =>
       run(async (signal) => {
+        const requestSignal = operationSignal ? AbortSignal.any([signal, operationSignal]) : signal;
         let count = 0;
+        const outcomes: ImportOutcome[] = [];
+        if (pendingUpload(uploadScope(userId, workspaceId)))
+          return {
+            count,
+            unconfirmed: inputs[0]?.fileName ?? null,
+            outcomes: inputs.map((input): ImportOutcome => ({
+              name: input.fileName,
+              status: 'not-started',
+              reason: 'Ein PDF-Upload ist ungeklärt.',
+            })),
+          };
         for (const input of inputs) {
           signal.throwIfAborted();
+          if (requestSignal.aborted)
+            return {
+              count,
+              unconfirmed: null,
+              outcomes: [
+                ...outcomes,
+                ...inputs.slice(outcomes.length).map((remaining): ImportOutcome => ({
+                  name: remaining.fileName,
+                  status: 'not-started',
+                  reason: 'Import abgebrochen.',
+                })),
+              ],
+            };
           try {
-            await api.request<components['schemas']['PendingTranscriptDto']>(
+            const { data } = await api.request<components['schemas']['PendingTranscriptDto']>(
               '/api/v1/pending-transcripts',
               'POST',
               input,
               undefined,
-              signal,
+              requestSignal,
             );
             count++;
+            const outcome = automaticTargets
+              ? await autoAssignPending(
+                  api,
+                  data,
+                  automaticTargets.get(input),
+                  requestSignal,
+                  (failure) => report(failure, requestSignal),
+                )
+              : { name: input.fileName, status: 'pending' as const, transcriptId: data.id };
+            outcomes.push(outcome);
+            if (('stop' in outcome && outcome.stop) || !writable.current)
+              return {
+                count,
+                unconfirmed: input.fileName,
+                outcomes: [
+                  ...outcomes,
+                  ...inputs.slice(outcomes.length).map((entry): ImportOutcome => ({
+                    name: entry.fileName,
+                    status: 'not-started',
+                  })),
+                ],
+              };
           } catch (failure) {
             if (signal.aborted) throw failure;
-            report(failure, signal);
-            return { count, unconfirmed: input.fileName };
+            if (!requestSignal.aborted) report(failure, signal);
+            const rejected =
+              !requestSignal.aborted &&
+              failure instanceof ApiError &&
+              [400, 409, 412, 413, 415, 422].includes(failure.status);
+            outcomes.push({
+              name: input.fileName,
+              status: rejected ? 'failed' : 'unconfirmed',
+              reason: errorMessage(failure),
+            });
+            if (rejected) continue;
+            return {
+              count,
+              unconfirmed: input.fileName,
+              outcomes: [
+                ...outcomes,
+                ...inputs.slice(outcomes.length).map((remaining): ImportOutcome => ({
+                  name: remaining.fileName,
+                  status: 'not-started',
+                })),
+              ],
+            };
           }
         }
-        return { count, unconfirmed: null };
+        return { count, unconfirmed: null, outcomes };
+      }),
+    assignPendingForImportedPdfs: (
+      documentIds: ReadonlySet<string>,
+      operationSignal: AbortSignal,
+    ) =>
+      run(async (signal) => {
+        const requestSignal = AbortSignal.any([signal, operationSignal]);
+        if (pendingUpload(uploadScope(userId, workspaceId))) return null;
+        return assignImportedPending(api, documentIds, requestSignal, (failure) =>
+          report(failure, requestSignal),
+        );
+      }),
+    assignSafePendingTranscripts: (
+      rows: readonly components['schemas']['PendingTranscriptDto'][],
+      preferredTargets?: ReadonlyMap<string, string>,
+    ) =>
+      run(async (signal) => {
+        const outcomes: ImportOutcome[] = [];
+        if (pendingUpload(uploadScope(userId, workspaceId))) return outcomes;
+        for (const row of rows) {
+          signal.throwIfAborted();
+          const result = await autoAssignPending(
+            api,
+            row,
+            preferredTargets?.get(row.id),
+            signal,
+            (failure) => report(failure, signal),
+          );
+          outcomes.push(result);
+          if (result.stop) break;
+        }
+        return outcomes;
       }),
     assignPendingTranscript: (
       id: string,
@@ -331,6 +447,21 @@ export function usePersistentWorkspace(
         );
         return true;
       }),
+    saveMetadata: async (change: DocumentMetadataChange) => {
+      const result = await run(async (signal) => {
+        if (!change.etag) throw new ApiError(428, 'version_required');
+        if (metadataError(change.fields)) throw new Error('Invalid document metadata');
+        await api.request<DocumentItem>(
+          `/api/v1/documents/${encodeURIComponent(change.id)}`,
+          'PATCH',
+          { title: change.fields.title, documentDate: change.fields.date },
+          { 'If-Match': change.etag },
+          signal,
+        );
+        return true;
+      });
+      return result === true;
+    },
     updatePages: (id: string, pages: number) => {
       const row = snapshot?.documents.find(({ document }) => document.id === id);
       if (!row || row.document.pageCount === pages || !Number.isInteger(pages) || pages < 1) return;
@@ -389,6 +520,7 @@ export function usePersistentWorkspace(
       mode: 'create' | 'update',
       selected?: readonly DocumentSummary[],
     ) => {
+      if (selected && !batchAllowed(selected.length)) return null;
       const result = await run(async (signal) => {
         const updating = mode === 'update';
         if (updating && !tag.etag) throw new ApiError(428, 'version_required');
@@ -437,8 +569,9 @@ export function usePersistentWorkspace(
       tagId: string,
       on: boolean,
       versions?: ReadonlyMap<string, string>,
-    ) =>
-      run(async (signal) => {
+    ) => {
+      if (!batchAllowed(ids.length)) return Promise.resolve(null);
+      return run(async (signal) => {
         const items = ids.map((id) => ({
           id,
           etag: versions ? versions.get(id) : etag(snapshot?.documents ?? [], id),
@@ -446,13 +579,14 @@ export function usePersistentWorkspace(
         if (items.some((item) => !item.etag)) throw new ApiError(428, 'version_required');
         await assignTag(items, tagId, on, signal);
         return true;
-      }),
+      });
+    },
     move: async (
       ids: readonly string[],
       targetTopicId: string,
       versions?: ReadonlyMap<string, string>,
     ) => {
-      if (!snapshot || !ids.length) return false;
+      if (!snapshot || !batchAllowed(ids.length)) return false;
       const items = ids.map((id) => ({
         id,
         targetTopicId,

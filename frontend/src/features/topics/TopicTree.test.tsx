@@ -250,3 +250,44 @@ it('leitet den Systemstatus aus direkter Zuordnung ab und bewahrt ID, Icon und A
   expect(inbox.querySelector('svg')).toHaveClass(styles.system);
   expect(inbox).toHaveAttribute('aria-description', '2 Dokumente einschließlich Unterthemen');
 });
+
+it('exportiert das Kontextthema statt des ausgewählten Themas und erhält den Fokus', async () => {
+  const user = userEvent.setup();
+  const onDownload = vi.fn();
+  const onSelect = vi.fn();
+  render(
+    <TopicTree
+      topics={demoTopics}
+      selectedTopicId="unassigned"
+      onSelect={onSelect}
+      onDownload={onDownload}
+    />,
+  );
+  const topic = screen.getByRole('button', { name: 'Kunde Beta' });
+  topic.focus();
+  await user.keyboard('{Shift>}{F10}{/Shift}');
+  await user.click(
+    screen.getByRole('menuitem', { name: 'Alle Dokumente als ZIP (inkl. Unterthemen)' }),
+  );
+  expect(onDownload).toHaveBeenCalledExactlyOnceWith('beta');
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(topic).toHaveFocus();
+});
+
+it('sperrt den Themenexport während einer Archivoperation', async () => {
+  const user = userEvent.setup();
+  render(
+    <TopicTree
+      topics={demoTopics}
+      selectedTopicId="unassigned"
+      onSelect={vi.fn()}
+      onDownload={vi.fn()}
+      downloadBusy
+    />,
+  );
+  screen.getByRole('button', { name: 'Kunde Beta' }).focus();
+  await user.keyboard('{Shift>}{F10}{/Shift}');
+  expect(
+    screen.getByRole('menuitem', { name: 'Alle Dokumente als ZIP (inkl. Unterthemen)' }),
+  ).toBeDisabled();
+});

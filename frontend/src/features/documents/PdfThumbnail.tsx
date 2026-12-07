@@ -35,7 +35,7 @@ export function PdfThumbnail({ blob }: { readonly blob: Blob }) {
   return (
     <div ref={element} className={styles.pdfPreview}>
       {current ? (
-        <img src={current} alt="PDF-Vorschau, erste Seite" />
+        <img src={current} alt="PDF-Vorschau, erste Seite" draggable={false} />
       ) : (
         <span>{current === null ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen …'}</span>
       )}

@@ -1,4 +1,6 @@
-> Historischer Sicherungsstand des Ticketkatalogs vor der Konsolidierung. Aktueller Status und offene Aufgaben: [TICKETS.md](TICKETS.md). Nachweise bleiben hier erhalten.
+> **Historische Referenz.** Seit der ausdrücklichen Baseline-Freigabe am 04.12.2026 führt allein [MASTERPLAN](MASTERPLAN.md) Aufgaben und Status. Die folgenden Detailanforderungen und Nachweise bleiben erhalten.
+
+> Historischer Sicherungsstand des Ticketkatalogs vor der Konsolidierung. Weitere historische Detailanforderungen: [TICKETS.md](TICKETS.md). Die künftige Statusführung ist im [Masterplan](MASTERPLAN.md) vorbereitet. Nachweise bleiben hier erhalten.
 
 # Ticketkatalog
 

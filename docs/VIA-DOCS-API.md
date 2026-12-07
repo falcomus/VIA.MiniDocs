@@ -1,3 +1,5 @@
+> Der [Masterplan](MASTERPLAN.md) ordnet die Umsetzung und Abnahme zu. Die fachlichen und technischen Vorgaben dieses Dokuments bleiben verbindlich.
+
 # VIA.Docs V1.2 – Integrationsgrenze und Quellenstand
 
 **VIA.Docs V1.2 ist laut Betreiber auf VIA.Server veröffentlicht.** Am 30.11.2026 bestätigte der Projektverantwortliche die Übernahme des Branches `v1.2-s3-storage` auf Commit `ac991d9b58c4abd71b40a29e536a40e46f086af3` durch Tarak und die angewandte Einladungsmigration. PageCount- und PNG-Vorschau-Korrekturen seien noch nicht veröffentlicht; S3 bleibt in Production deaktiviert. Diese Angaben sind Betreiberbestätigungen, keine unabhängige technische Serververifikation. Der mögliche Widerspruch zwischen dem bestätigten Commit und den nicht veröffentlichten Korrekturen muss vor dem nächsten Deployment anhand von Git- und Build-Stand geklärt werden. Für reale Tests stehen `Claus_Demo` und `minidocs` zur Verfügung; `Klaus-Uwe-Demo` ist keine Testidentität. D3-INTEGRATION bleibt PARTIAL. [ADR-004 bis ADR-007](DECISIONS.md) legen serverseitiges REST und getrennte Einladungsverfahren fest.

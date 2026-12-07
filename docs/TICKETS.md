@@ -1,6 +1,8 @@
+> **Historische Referenz.** Seit der ausdrücklichen Baseline-Freigabe am 04.12.2026 führt allein [MASTERPLAN](MASTERPLAN.md) Aufgaben und Status. Die folgenden Detailanforderungen und Nachweise bleiben erhalten.
+
 # Ticketkatalog
 
-Aktuelle Aufgaben und offene Abnahmen; frühere Detailnachweise stehen im [Ticketarchiv](TICKETS-ARCHIV.md). Einstieg, Phasen und kritischer Pfad: [Masterplan](MASTERPLAN.md). Für jedes Ticket gelten zusätzlich die [allgemeinen und einschlägigen speziellen DoDs](DEFINITION-OF-DONE.md). Abhängigkeiten bezeichnen fachliche Voraussetzungen, keine Genehmigung für spätere produktive Zugriffe. **Technisch abgeschlossen** bedeutet bei M1/M2 ausdrücklich nicht, dass deren visuelle Abnahme bereits erfolgt ist. Die Meilensteine M1–M8 entsprechen dem [KU-Migrationsplan](architecture/KU-MIGRATION-PLAN.md); D-Tickets betreffen ausschließlich die später gesondert beauftragte Datenanbindung.
+Dieser Katalog bewahrt frühere Ticketzuschnitte, Detailanforderungen, Abnahmen und Statusstände als Referenz. Weitere historische Nachweise stehen im [Ticketarchiv](TICKETS-ARCHIV.md). Die Einträge werden nicht als parallele Statusliste fortgeschrieben. Seit der ausdrücklichen Baseline-Freigabe führt allein der [Masterplan](MASTERPLAN.md) Aufgaben, Status und kritischen Pfad. Für jedes Ticket gelten zusätzlich die [allgemeinen und einschlägigen speziellen DoDs](DEFINITION-OF-DONE.md). Abhängigkeiten bezeichnen fachliche Voraussetzungen, keine Genehmigung für spätere produktive Zugriffe. **Technisch abgeschlossen** bedeutet bei M1/M2 ausdrücklich nicht, dass deren visuelle Abnahme bereits erfolgt ist. Die Meilensteine M1–M8 entsprechen dem [KU-Migrationsplan](architecture/KU-MIGRATION-PLAN.md); D-Tickets betreffen ausschließlich die später gesondert beauftragte Datenanbindung.
 
 ## Q1 – Accessibility und Themeninteraktion
 
@@ -189,6 +191,14 @@ Aktuelle Aufgaben und offene Abnahmen; frühere Detailnachweise stehen im [Ticke
 - **Manuelle Abnahme (Projektverantwortlicher, 02.12.2026):** isolierter lokaler Browser-Testhost mit VIA.Docs-Testdouble, 16/16 Funktionsprüfungen (Papierkorb, Einzel-/Mehrfach-Restore, Metadatenerhalt, Bestätigungsdialog/Abbruch, endgültige Löschung, Reload, Dark Mode, Tastatur) sowie 4/4 Nachprüfungen (Einzel-/Mehrfach-Drop, Hervorhebung Light/Dark) bestätigt. Screenreader-Bedienung bestätigt, konkreter Browser nicht eindeutig dokumentiert; keine vollständig dokumentierte Screenreader-Umgebung behauptet.
 - **Statusvertrag:** `GET /trash/{id}/delete-status` liest ausschließlich den autorisierten Workspace. `delete_in_flight` setzt eine gültige Lease voraus; abgelaufene, fehlende oder widersprüchliche Daten bleiben `delete_unknown`. Die Route verändert keine Daten und löst keine externen Aufrufe aus. Status-404 ist kein Löschbeweis. Die requestgebundene Statusroute bleibt bestehen; keine automatische DELETE-Wiederholung.
 - **Offen:** Git-Abschluss; vollständiger KU-/Accessibility-Nachweis einschließlich dokumentierter Screenreader-Umgebung im übergreifenden AP08. Auswahl nach F5 und Eingabeverlust bei Browser-Tab-Wechsel werden als eigenständige Befunde in AP03 bearbeitet. Reale VIA.Docs-Löschnachweise bleiben gesondertes Gate AP10; keine Aussage über physische Vernichtung aus einem API-Status ableiten. Bekannte Key-Ring- und Provisionierungswarnungen bleiben AP05/AP06 zugeordnet.
+
+### AP02 – Dokumentimport und -export
+- **Status:** teilweise implementiert; unabhängiges Review FAIL. Die Reviewbefunde B01–B13 und die Dokumentationskonsistenz B14 sind im Auftrag AP02-K1 zu bearbeiten. Die bisherigen Tests belegen nur den Teilstand; erneute Pflichtprüfungen sowie unabhängige und manuelle Abnahme stehen aus.
+- **Umfang:** ZIP-Import/-Export für PDFs und Transkripte, Rückgriff auf bestehende D7-Transkriptverträge, sichere Archivlimits und Pfad-/Namenskollisionsprüfung. Original-PDFs werden bytegetreu erhalten. Synthetische Demo-Dokumente erhalten nur dann ein generiertes, gekennzeichnetes PDF, wenn kein Original-PDF verfügbar ist; unzulässige oder zu lange Inhalte werden gemeldet statt still zu ersetzen oder abzuschneiden. Die bestehende Demo-Bedienung bleibt erhalten.
+- **Abhängigkeit:** `@zip.js/zip.js` als einzige neue direkte Frontend-Abhängigkeit, begrenzt auf 2.25.1. Transitive `cross-spawn`-Auflösung ist auf 7.1.0 festgelegt; `npm ls cross-spawn --all` bestätigte diese Version.
+- **Technischer Nachweis (02.12.2026):** `npm run check` Exit 0, 404 Vitest-Tests; Formatierung, TypeScript, ESLint, Stylelint und Produktionsbuild erfolgreich. Gezielte 5 Testdateien mit 22 Tests Exit 0. `npm run test:e2e -- --functional` Exit 0 mit 14/14 funktionalen Playwright-Tests, einschließlich ZIP-Rundlauf, HTTPS-Sitzung, Anmeldung, D7, Papierkorb, Suche und Workspace-Synchronisierung. Der E2E-Fixture verwendet einen eigenen kurzlebigen PostgreSQL-Container, nicht `minidocs_browser`. Im ersten ZIP-Browserlauf schlug die Testannahme fehl, dass ein importiertes Transkript automatisch zugeordnet wird; der bestehende Vertrag verlangt eine ausdrückliche Zuordnung. Der Regressionstest führt diese Zuordnung jetzt explizit aus und besteht; keine Produktivkorrektur war dafür nötig.
+- **Paketprüfung:** `npm ls cross-spawn --all` Exit 0, `eslint@9.39.5` löst ausschließlich `cross-spawn@7.1.0` auf. `npm audit` und `npm audit --omit=dev` jeweils Exit 0, jeweils 0 Schwachstellen. Die ersten Sandbox-Aufrufe konnten Docker beziehungsweise Registry nicht erreichen; die abschließenden Prüfungen mit lokal freigegebenem Docker-/Registry-Zugriff bestanden.
+- **Grenzen:** Keine Backend-/Datenbankänderung, keine CSS-/Designänderung und kein produktiver VIA.Docs-Zugriff. Unabhängige statische Prüfung und manuelle Produktabnahme sind nicht Teil dieses technischen Nachweises.
 
 ### M8 – Visueller und funktionaler Gesamtvergleich
 - **Status:** geplant; enthält ausdrücklich die offenen visuellen Abnahmen von M1 und M2.
@@ -464,7 +474,7 @@ Die **13 nummerierten Matrixzeilen** in [VIA.Docs-API](VIA-DOCS-API.md#integrati
 
 ## Q4 – Einheitliche Frontend-Formatierung
 
-- **Status:** technisch abgeschlossen; Einzelheiten und Nachweise im [Ticketarchiv](TICKETS-ARCHIV.md#q4--einheitliche-frontend-formatierung). Die Formatprüfung bleibt Bestandteil von `npm run check`.
+- **Status:** technisch abgeschlossen; Einzelheiten und historische Nachweise im [Ticketarchiv](TICKETS-ARCHIV.md#q4--einheitliche-frontend-formatierung). Gemäß aktueller Entscheidung ist Prettier optional und nicht mehr Bestandteil von `npm run check`; freiwillige Nutzung siehe [Engineering-Standards](ENGINEERING-STANDARDS.md#automatische-frontend-formatierung).
 
 ## Q5 – Typisierte CSS Modules für npm run check evaluieren
 

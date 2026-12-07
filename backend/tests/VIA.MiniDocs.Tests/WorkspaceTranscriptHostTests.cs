@@ -37,6 +37,15 @@ public sealed partial class SessionHostTests
       if (etag is not null) request.Headers.TryAddWithoutValidation("If-Match", etag);
       return await client.SendAsync(request);
     }
+    async Task<JsonElement> Metadata(Guid id)
+    {
+      using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/documents/{id}");
+      AddCookies(request, session, csrf.Cookie);
+      using var response = await client.SendAsync(request);
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+      return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("document");
+    }
+    Assert.Equal("missing", (await Metadata(document)).GetProperty("transcriptStatus").GetString());
     using var initial = await Request(HttpMethod.Get, document);
     Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
     var original = initial.Headers.ETag!.Tag;
@@ -46,6 +55,19 @@ public sealed partial class SessionHostTests
     using var write = await Request(HttpMethod.Put, document, new { text = "Text" }, original);
     Assert.Equal(HttpStatusCode.OK, write.StatusCode);
     Assert.NotEqual(original, write.Headers.ETag!.Tag);
+    var summary = await Metadata(document);
+    Assert.Equal("edited", summary.GetProperty("transcriptStatus").GetString());
+    Assert.False(summary.TryGetProperty("pages", out _));
+    using (var listRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/documents"))
+    {
+      AddCookies(listRequest, session, csrf.Cookie);
+      using var list = await client.SendAsync(listRequest);
+      Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+      var items = (await list.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items");
+      var own = Assert.Single(items.EnumerateArray());
+      Assert.Equal(document, own.GetProperty("document").GetProperty("id").GetGuid());
+      Assert.Equal("edited", own.GetProperty("document").GetProperty("transcriptStatus").GetString());
+    }
     using var same = await Request(HttpMethod.Put, document, new { text = "Text" }, write.Headers.ETag.Tag);
     Assert.Equal(HttpStatusCode.OK, same.StatusCode);
     Assert.Equal(write.Headers.ETag.Tag, same.Headers.ETag!.Tag);
@@ -64,6 +86,8 @@ public sealed partial class SessionHostTests
     using var afterRemove = await Request(HttpMethod.Get, document);
     Assert.Empty((await afterRemove.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pages").EnumerateArray());
     Assert.NotEqual(write.Headers.ETag.Tag, afterRemove.Headers.ETag!.Tag);
+    // Deleting one or the last page does not delete the transcript aggregate under the existing API.
+    Assert.Equal("edited", (await Metadata(document)).GetProperty("transcriptStatus").GetString());
   }
 
   [Fact]
@@ -135,6 +159,7 @@ public sealed partial class SessionHostTests
     var read = await MetadataRead(actor, path);
     Assert.Equal(replacedTag, read.Etag);
     Assert.Equal(transcript.GetRawText(), read.Body.GetRawText());
+    Assert.Equal("edited", (await MetadataRead(actor, docPath)).Body.GetProperty("document").GetProperty("transcriptStatus").GetString());
     using (var unchanged = await actor.Send(HttpMethod.Post, path + "/replace-all",
         new { query = "$&", replacement = "$&" }, replacedTag))
     {

@@ -87,10 +87,10 @@ function InvitationToken({ token, onClose }: { token: string; onClose: () => voi
         <button type="button" onClick={() => void copy()}>
           Token kopieren
         </button>
-        <button type="button" className={styles.primary} onClick={() => void copyLink()}>
+        <button type="button" onClick={() => void copyLink()}>
           Einladungslink kopieren
         </button>
-        <button type="button" onClick={onClose}>
+        <button type="button" className={styles.primary} onClick={onClose}>
           Schließen
         </button>
       </div>
@@ -592,12 +592,6 @@ export function AdminPanel({
               </label>
               <div className={styles.actions}>
                 <button
-                  className={styles.primary}
-                  disabled={busy || !confirmed || !selectedWorkspace || !validTechnicalToken}
-                >
-                  Einladung hinterlegen
-                </button>
-                <button
                   type="button"
                   onClick={() => {
                     setTechnicalToken('');
@@ -605,6 +599,12 @@ export function AdminPanel({
                   }}
                 >
                   Eingabe verwerfen
+                </button>
+                <button
+                  className={styles.primary}
+                  disabled={busy || !confirmed || !selectedWorkspace || !validTechnicalToken}
+                >
+                  Einladung hinterlegen
                 </button>
               </div>
             </form>

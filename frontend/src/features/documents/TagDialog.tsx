@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from '../../components/Icon';
 import type { DocumentSummary } from './document.types';
-import type { TagDefinition } from './tags';
+import { defaultTagColor, tagPalette, type TagDefinition } from './tags';
 import { validateTag } from './tagOperations';
+import { documentBatchError, documentActionLimit, documentLimitMessage } from './documentBatchPolicy';
 import { TagChips } from './TagChips';
 import styles from './TagDialog.module.css';
 
@@ -73,7 +75,7 @@ export function TagDialog({
   const [editVersion, setEditVersion] = useState<string>();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [color, setColor] = useState('#225b79');
+  const [color, setColor] = useState(() => defaultTagColor(tags.length));
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<TagDefinition | null>(null);
   const [notice, setNotice] = useState('');
@@ -104,30 +106,39 @@ export function TagDialog({
       });
   }
   const done = useRef<HTMLButtonElement>(null);
+  const cancelDelete = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('button, input')?.focus();
   }, []);
   useEffect(() => {
     if (pending) ref.current?.focus();
+    else if (confirm) cancelDelete.current?.focus();
     else if (document.activeElement === ref.current || document.activeElement === document.body)
       (editing ? ref.current?.querySelector<HTMLElement>('form input') : done.current)?.focus();
-  }, [pending, editing]);
+  }, [pending, editing, confirm]);
   const chosen =
     dialog.kind === 'picker'
       ? documents.filter((doc) => dialog.ids.includes(doc.id) && visibleIds.includes(doc.id))
       : [];
+  const tooMany = dialog.kind === 'picker' && dialog.ids.length > documentActionLimit;
   const edit = (tag?: TagDefinition) => {
+    if (tooMany) return;
     setEditing(tag?.id ?? 'new');
     setAssignment(dialog.kind === 'picker' ? chosen : undefined);
     setEditVersion(tag?.etag);
     setConfirm(null);
     setName(tag?.name ?? '');
     setDescription(tag?.description ?? '');
-    setColor(tag?.color ?? '#225b79');
+    setColor(tag?.color ?? defaultTagColor(tags.length));
     setError('');
   };
   const save = () => {
     if (!editing || pendingRef.current) return;
+    const batchProblem = assignment ? documentBatchError(assignment.length) : '';
+    if (tooMany || batchProblem) {
+      setError(tooMany ? documentLimitMessage : batchProblem);
+      return;
+    }
     const value = { name: name.trim(), description: description.trim(), color };
     const problem = validateTag(value, tags, editing ?? undefined);
     if (problem) {
@@ -185,6 +196,23 @@ export function TagDialog({
           onChange={(event) => setDescription(event.target.value)}
         />
       </label>
+      <fieldset className={styles.palette}>
+        <legend>Vorgabefarben</legend>
+        <div className={styles.swatches}>
+          {tagPalette.map((choice) => (
+            <button
+              key={choice.color}
+              type="button"
+              disabled={pending}
+              aria-pressed={color.toLowerCase() === choice.color}
+              onClick={() => setColor(choice.color)}
+            >
+              <span aria-hidden="true" style={{ backgroundColor: choice.color }} />
+              {choice.name}
+            </button>
+          ))}
+        </div>
+      </fieldset>
       <label>
         Farbe
         <input
@@ -199,7 +227,7 @@ export function TagDialog({
         <button disabled={pending} type="button" onClick={cancelEdit}>
           Abbrechen
         </button>{' '}
-        <button disabled={pending} type="submit">
+        <button className={styles.primary} disabled={pending} type="submit">
           Speichern
         </button>
       </div>
@@ -214,7 +242,7 @@ export function TagDialog({
     >
       <div
         ref={ref}
-        className={styles.dialog}
+        className={`${styles.dialog} ${editing ? styles.editDialog : ''}`}
         role="dialog"
         aria-modal="true"
         aria-busy={pending}
@@ -281,6 +309,7 @@ export function TagDialog({
             )}
           </p>
         )}
+        {tooMany && <p role="alert">{documentLimitMessage}</p>}
         {error && !editing && <p role="alert">{error}</p>}
         {dialog.kind === 'picker' && !editing ? (
           <>
@@ -292,10 +321,11 @@ export function TagDialog({
                   <label key={tag.id}>
                     <MixedCheckbox
                       label={tag.name}
-                      disabled={pending || !chosen.length}
+                      disabled={pending || tooMany || !chosen.length}
                       checked={chosen.length > 0 && count === chosen.length}
                       mixed={count > 0 && count < chosen.length}
                       onChange={() => {
+                        if (tooMany || !chosen.length) return;
                         after(
                           () =>
                             onAssign(
@@ -318,7 +348,7 @@ export function TagDialog({
             <div className={styles.actions}>
               <button
                 className={styles.addFirst}
-                disabled={pending || !chosen.length}
+                disabled={pending || tooMany || !chosen.length}
                 onClick={() => edit()}
               >
                 + Neuer Tag
@@ -326,42 +356,72 @@ export function TagDialog({
               <button disabled={pending} onClick={onManage}>
                 Tags verwalten …
               </button>
-              <button ref={done} disabled={pending} onClick={onClose}>
+              <button className={styles.primary} ref={done} disabled={pending} onClick={onClose}>
                 Fertig
               </button>
             </div>
           </>
-        ) : dialog.kind === 'manage' ? (
+        ) : dialog.kind === 'manage' && !editing ? (
           <>
             <p>Tags erscheinen an Dokumenten. Änderungen gelten sofort.</p>
-            <button disabled={pending || !!editing} className={styles.add} onClick={() => edit()}>
-              Neuer Tag
+            <button disabled={pending || !!confirm} className={styles.add} onClick={() => edit()}>
+              <Icon name="plus" /> Neuer Tag
             </button>
-            <div className={styles.rows}>
-              {tags.map((tag) => (
-                <div className={styles.row} key={tag.id}>
-                  <TagChips ids={[tag.id]} tags={tags} />
-                  <span>{tag.description}</span>
-                  <span>{documents.filter((doc) => doc.tagIds?.includes(tag.id)).length} Dok.</span>
-                  <button
-                    disabled={pending}
-                    onClick={() => edit(tag)}
-                    aria-label={`${tag.name} bearbeiten`}
-                  >
-                    Bearbeiten
-                  </button>
-                  <button
-                    disabled={pending}
-                    onClick={() => {
-                      setEditing(null);
-                      setConfirm(tag);
-                    }}
-                    aria-label={`${tag.name} löschen`}
-                  >
-                    Löschen
-                  </button>
-                </div>
-              ))}
+            <div className={styles.tableViewport}>
+              <table className={styles.table} aria-label="Tags verwalten">
+                <thead>
+                  <tr>
+                    <th scope="col">Farbe</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Beschreibung</th>
+                    <th scope="col">Vorschau</th>
+                    <th scope="col">Dok.</th>
+                    <th scope="col">Aktionen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tags.map((tag) => (
+                    <tr key={tag.id}>
+                      <td>
+                        <span
+                          className={styles.colorDot}
+                          style={{ backgroundColor: tag.color }}
+                          title={tag.color}
+                        />
+                      </td>
+                      <td>{tag.name}</td>
+                      <td>{tag.description}</td>
+                      <td>
+                        <TagChips ids={[tag.id]} tags={tags} />
+                      </td>
+                      <td>{documents.filter((doc) => doc.tagIds?.includes(tag.id)).length}</td>
+                      <td>
+                        <div className={styles.rowActions}>
+                          <button
+                            type="button"
+                            disabled={pending || !!confirm}
+                            onClick={() => edit(tag)}
+                            aria-label={`${tag.name} bearbeiten`}
+                            title={`${tag.name} bearbeiten`}
+                          >
+                            <Icon name="edit" />
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.danger}
+                            disabled={pending || !!confirm}
+                            onClick={() => setConfirm(tag)}
+                            aria-label={`${tag.name} löschen`}
+                            title={`${tag.name} löschen`}
+                          >
+                            <Icon name="trash" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
             {confirm && (
               <div className={styles.form} role="alert">
@@ -370,11 +430,19 @@ export function TagDialog({
                   {documents.filter((doc) => doc.tagIds?.includes(confirm.id)).length} Dokumenten
                   und aktiven Filtern entfernt.
                 </p>
-                <div>
-                  <button disabled={pending} onClick={() => setConfirm(null)}>
+                <div className={styles.actions}>
+                  <button
+                    ref={cancelDelete}
+                    disabled={pending}
+                    onClick={() => {
+                      setConfirm(null);
+                      ref.current?.focus();
+                    }}
+                  >
                     Abbrechen
                   </button>{' '}
                   <button
+                    className={styles.destructive}
                     disabled={pending}
                     onClick={() => {
                       after(
@@ -392,15 +460,16 @@ export function TagDialog({
                 </div>
               </div>
             )}
-            {form}
-            <div className={styles.actions}>
-              <button ref={done} disabled={pending} onClick={onClose}>
-                Fertig
-              </button>
-            </div>
+            {!confirm && (
+              <div className={styles.actions}>
+                <button className={styles.primary} ref={done} disabled={pending} onClick={onClose}>
+                  Fertig
+                </button>
+              </div>
+            )}
           </>
         ) : null}
-        {dialog.kind === 'picker' && form}
+        {form}
       </div>
     </div>
   );

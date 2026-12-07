@@ -1,7 +1,9 @@
 import { readFileSync, createReadStream, existsSync, statSync, lstatSync } from 'node:fs';
 import { resolve, basename } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vitest/config';
+import packageInfo from './package.json' with { type: 'json' };
 
 type DemoRecord = { dateiName: string; [key: string]: unknown };
 
@@ -78,7 +80,46 @@ function demoData(): Plugin {
     },
   };
 }
-export default defineConfig(() => {
+type BuildInfo = {
+  version: string;
+  buildId: string;
+  kind: 'build' | 'dev';
+};
+
+/** A single identity for the compiled UI, HTML entry point and deployment artifact. */
+function buildIdentity(info: BuildInfo): Plugin {
+  return {
+    name: 'minidocs-build-identity',
+    transformIndexHtml() {
+      return [
+        {
+          tag: 'meta',
+          attrs: { name: 'minidocs-version', content: info.version },
+          injectTo: 'head',
+        },
+        {
+          tag: 'meta',
+          attrs: { name: 'minidocs-build-id', content: info.buildId },
+          injectTo: 'head',
+        },
+      ];
+    },
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'build-info.json',
+        source: JSON.stringify(info, null, 2) + '\n',
+      });
+    },
+  };
+}
+
+export default defineConfig(({ command }) => {
+  const buildInfo: BuildInfo = {
+    version: packageInfo.version,
+    buildId: randomUUID(),
+    kind: command === 'build' ? 'build' : 'dev',
+  };
   const certificate = process.env.MINIDOCS_DEV_CERT;
   const privateKey = process.env.MINIDOCS_DEV_KEY;
   const api = process.env.MINIDOCS_DEV_API;
@@ -91,7 +132,8 @@ export default defineConfig(() => {
     throw new Error('MINIDOCS_DEV_API muss eine lokale HTTPS-Adresse sein.');
   }
   return {
-    plugins: [react(), demoData()],
+    plugins: [react(), demoData(), buildIdentity(buildInfo)],
+    define: { __MINIDOCS_BUILD_INFO__: JSON.stringify(buildInfo) },
     server:
       certificate && privateKey && api
         ? {

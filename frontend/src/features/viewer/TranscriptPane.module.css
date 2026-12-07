@@ -3,27 +3,50 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 14px;
-  gap: 10px;
+  padding: 8px;
+  gap: 6px;
   background: var(--panel);
-  border-left: 1px solid var(--line);
   overflow: auto;
 }
 .pane p {
-  color: var(--muted);
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.heading h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.heading span {
+  color: var(--text-secondary);
   font-size: 12px;
 }
 .search {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 4px 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
 }
 .syncScroll {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  min-height: 32px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: var(--surface-header);
   margin-left: auto;
   white-space: nowrap;
   color: var(--text);
@@ -44,30 +67,53 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
+  max-width: 100%;
 }
 .search input,
 .search button,
 .card textarea {
   background: var(--panel);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  padding: 6px 8px;
+  border: 1px solid var(--dialog-border);
+  border-radius: 6px;
+  padding: 4px 6px;
 }
 .search input {
   min-width: 0;
-  width: 86px;
+  width: 132px;
   max-width: 100%;
 }
 .replaceGroup input {
-  width: 124px;
+  width: 144px;
 }
 .search input,
 .search button {
-  min-height: 34px;
+  min-height: 32px;
 }
 .search button:not(.iconButton) {
-  padding-inline: 5px;
+  padding-inline: 8px;
+}
+.search button:not(:disabled) {
+  cursor: pointer;
+}
+.saveButton:not(:disabled) {
+  background: var(--accent);
+  color: var(--selection-on-strong);
+  border-color: var(--accent);
+}
+.search .saveButton:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.search button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--accent-2);
+}
+.search input:focus-visible,
+.search button:focus-visible,
+.cardHeader button:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
 }
 .search button:disabled {
   color: var(--muted);
@@ -77,8 +123,12 @@
 .iconButton {
   display: inline-grid;
   place-items: center;
-  width: 34px;
-  padding: 5px;
+  width: 32px;
+  padding: 4px;
+}
+.iconButton > svg {
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
 }
 .previousIcon {
   transform: rotate(180deg);
@@ -103,16 +153,16 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 6px 6px 12px;
+  padding: 3px 4px 6px;
 }
 .card {
-  border: 1px solid var(--line);
+  border: 1px solid var(--dialog-border);
   border-radius: 8px;
-  margin-bottom: 12px;
-  box-shadow: var(--shadow);
+  margin-bottom: 8px;
 }
 .active {
   border-color: var(--accent-2);
+  box-shadow: 0 0 0 1px var(--accent-2);
 }
 .card:focus-within {
   outline: 2px solid var(--accent-2);
@@ -122,29 +172,70 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--line2);
-  background: var(--surface-header);
+  padding: 2px 8px;
+  background: color-mix(in srgb, var(--line) 32%, var(--panel));
   border-radius: 7px 7px 0 0;
-  color: var(--muted);
+  color: var(--text-secondary);
   font-size: 12px;
+}
+.active .cardHeader {
+  background: var(--selection-strong);
+  color: var(--selection-on-strong);
 }
 .cardHeader button {
   border: 0;
   background: transparent;
   color: var(--accent-icon);
-  font-weight: 600;
+  min-height: 28px;
+  padding: 2px 4px;
+  font-weight: 650;
+  font-size: 13px;
   cursor: pointer;
+}
+.active .cardHeader button {
+  color: var(--selection-on-strong);
+}
+.cardHeader button:hover {
+  text-decoration: underline;
+}
+.active .cardHeader button:focus-visible {
+  outline-color: var(--selection-on-strong);
 }
 .card textarea {
   display: block;
   width: 100%;
-  max-height: 20em;
+  max-height: 24em;
+  padding: 8px 10px;
   border: 0;
   resize: none;
-  line-height: 1.6;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
   border-radius: 0 0 7px 7px;
   outline: none;
+}
+.singlePage {
+  display: flex;
+  flex-direction: column;
+}
+.singlePage .card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 12rem;
+  margin-bottom: 0;
+}
+.singlePage .cardHeader {
+  flex: none;
+}
+.singlePage textarea {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+.notice {
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 .notice:empty {
   display: none;

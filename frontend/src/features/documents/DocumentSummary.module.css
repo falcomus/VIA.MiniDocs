@@ -1,40 +1,64 @@
 .status {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 11px;
-  color: var(--muted);
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
 }
 .status svg {
-  width: 13px;
-  height: 13px;
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.unknown {
+  color: var(--text-secondary);
+}
+.available {
+  color: var(--accent-icon);
+}
+.edited {
+  color: var(--success);
 }
 .missing {
   color: var(--warning);
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
   justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
 }
 .actions button,
 .actions a {
   border: 0;
-  background: transparent;
+  background: var(--card-action-surface);
   border-radius: 6px;
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 2px;
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  color: var(--accent-icon);
 }
 .actions button:not(:disabled) {
   cursor: pointer;
 }
 .actions button:not(:disabled):hover,
 .actions a:hover {
-  background: var(--accent-weak);
-  color: var(--text);
+  background: var(--accent);
+  color: var(--selection-on-strong);
+}
+.actions button:focus-visible,
+.actions a:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
 }
 .actions button:disabled {
   opacity: 0.45;
@@ -42,8 +66,8 @@
 }
 .actions button svg,
 .actions a svg {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
 }
 .preview {
   display: block;
@@ -53,16 +77,22 @@
 .pdfPreview {
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--text-secondary);
+  font-size: 12px;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 .pdfPreview img {
   display: block;
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
 }
 

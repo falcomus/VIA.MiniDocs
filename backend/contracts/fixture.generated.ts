@@ -3112,7 +3112,7 @@ export interface paths {
                         /** Format: uuid */
                         documentId: string;
                         /** @enum {string} */
-                        conflictAction: "replace" | "cancel";
+                        conflictAction: "replace" | "cancel" | "only_unique";
                     };
                 };
             };
@@ -6688,6 +6688,8 @@ export interface components {
             availability: "pending_upload" | "upload_failed" | "available" | "missing" | "delete_pending";
             /** Format: date-time */
             deletedAt: null | string;
+            /** @enum {string} */
+            transcriptStatus: "missing" | "available" | "edited";
         };
         DocumentItem: {
             document: components["schemas"]["DocumentDto"];

@@ -124,6 +124,40 @@ public sealed partial class SessionHostTests
   }
 
   [Fact]
+  public async Task PendingAssignmentCyclesTwelveTagColorsWithoutChangingExistingColors()
+  {
+    await using var database = await CreateDatabaseAsync();
+    await PostgresTestDatabase.VerifyPermissionsAsync(database);
+    var password = Guid.NewGuid().ToString("N");
+    var workspace = Guid.NewGuid();
+    await CreateUserAsync(database, "palette-owner", password, activeWorkspace: workspace);
+    var document = await InsertMetadataDocumentAsync(database, workspace, "Palette");
+    await database.Database.ExecuteSqlInterpolatedAsync($"UPDATE minidocs.documents SET file_name = 'Palette.pdf' WHERE id = {document}");
+    await using var runtime = fixture.CreateRuntimePeer(database);
+    using var keys = new SessionKeyRingFixture();
+    using var host = CreateHost(runtime, keys);
+    using var client = TestClient(host);
+    var actor = await MetadataLogin(client, "palette-owner", password);
+    await MetadataCreate(actor, "/tags", new { name = "Existing", description = "existing", color = "#123456" });
+    string[] palette = ["#2e7d4f", "#b7791f", "#c0392b", "#2b6cb0", "#2c7a7b", "#6b46c1",
+        "#d53f8c", "#4a5568", "#9c4221", "#2f855a", "#225b79", "#b54708"];
+    var names = Enumerable.Range(0, 13).Select(i => $"Import {i}").ToArray();
+    var created = await MetadataCreate(actor, "/pending-transcripts", new {
+        fileName = "Palette.pdf", sourceName = "palette.md",
+        meta = new { tags = string.Join("; ", names.Prepend("Existing")) },
+        pages = new[] { new { page = 1, text = "Text" } }
+    });
+    var transcript = await MetadataRead(actor, $"/documents/{document:D}/transcript");
+    using var assigned = await AssignPending(actor, created.Id, document, created.Etag, transcript.Etag, "only_unique");
+    Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
+    var tags = await database.Tags.ObserveAllWorkspaces().AsNoTracking()
+        .Where(t => t.WorkspaceId == workspace).ToDictionaryAsync(t => t.Name, t => t.Color);
+    Assert.Equal(14, tags.Count);
+    Assert.Equal("#123456", tags["Existing"]);
+    for (var i = 0; i < names.Length; i++) Assert.Equal(palette[(i + 1) % palette.Length], tags[names[i]]);
+  }
+
+  [Fact]
   public async Task PendingAssignmentRequiresBothVersionsAndAppliesMetadataAtomically()
   {
     await using var database = await CreateDatabaseAsync();
@@ -171,6 +205,10 @@ public sealed partial class SessionHostTests
       Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     Assert.Empty(await database.TranscriptPages.ObserveAllWorkspaces().AsNoTracking().ToListAsync());
 
+    using (var ambiguous = await AssignPending(actor, created.Id, document, created.Etag, original.Etag, "only_unique"))
+      Assert.Equal(HttpStatusCode.Conflict, ambiguous.StatusCode);
+    Assert.Empty(await database.TranscriptPages.ObserveAllWorkspaces().AsNoTracking().ToListAsync());
+
     // Explicit choice resolves two same-name candidates. Only one concurrent claim can consume the pending payload.
     var race = await Task.WhenAll(
         AssignPending(actor, created.Id, document, created.Etag, original.Etag),
@@ -193,6 +231,8 @@ public sealed partial class SessionHostTests
     Assert.True(saved.TranscriptPresent);
     Assert.False(saved.TranscriptEdited);
     Assert.Equal(1L, saved.TranscriptRevision);
+    var metadata = await MetadataRead(actor, $"/documents/{assignedId:D}");
+    Assert.Equal("available", metadata.Body.GetProperty("document").GetProperty("transcriptStatus").GetString());
     var read = await MetadataRead(actor, $"/documents/{assignedId:D}/transcript");
     Assert.Equal(result.GetProperty("transcriptEtag").GetString(), read.Etag);
     Assert.Equal("Ärger", read.Body.GetProperty("pages")[0].GetProperty("text").GetString());
@@ -222,6 +262,89 @@ public sealed partial class SessionHostTests
     Assert.Equal(new DateOnly(2026, 11, 30), secondSaved.DocumentDate);
     Assert.Equal(2, await database.Tags.ObserveAllWorkspaces().CountAsync(t => t.WorkspaceId == workspace));
 
+  }
+
+  [Fact]
+  public async Task AutomaticPendingAssignmentRechecksCanonicalCollisionAfterWorkspaceLock()
+  {
+    await using var database = await CreateDatabaseAsync();
+    var password = Guid.NewGuid().ToString("N");
+    var workspace = Guid.NewGuid();
+    var foreign = Guid.NewGuid();
+    await CreateUserAsync(database, "canonical-owner", password, activeWorkspace: workspace);
+    await CreateUserAsync(database, "canonical-other", password, activeWorkspace: foreign);
+    var document = await InsertMetadataDocumentAsync(database, workspace, "Ärger");
+    var foreignDocument = await InsertMetadataDocumentAsync(database, foreign, "Ärger");
+    await database.Database.ExecuteSqlInterpolatedAsync($"""
+        UPDATE minidocs.documents SET file_name = 'Ärger.PDF' WHERE id IN ({document}, {foreignDocument})
+        """);
+    await using var runtime = fixture.CreateRuntimePeer(database);
+    using var keys = new SessionKeyRingFixture();
+    using var host = CreateHost(runtime, keys);
+    using var client = TestClient(host);
+    using var otherClient = TestClient(host);
+    var actor = await MetadataLogin(client, "canonical-owner", password);
+    var outsider = await MetadataLogin(otherClient, "canonical-other", password);
+    var input = new { fileName = "a\u0308RGER.pdf", meta = new { title = "Importtitel" },
+        pages = new[] { new { page = 1, text = "Original" } } };
+    var foreignPending = await MetadataCreate(outsider, "/pending-transcripts", input);
+    var pending = await MetadataCreate(actor, "/pending-transcripts", input);
+    var pendingPath = $"/pending-transcripts/{pending.Id:D}";
+    var docPath = $"/documents/{document:D}";
+    var candidates = (await MetadataRead(actor, pendingPath)).Body.GetProperty("candidateDocumentIds");
+    Assert.Equal(document, Assert.Single(candidates.EnumerateArray()).GetGuid());
+    var originalDocument = await MetadataRead(actor, docPath);
+    var originalTranscript = await MetadataRead(actor, docPath + "/transcript");
+
+    await using var writer = fixture.CreateRuntimePeer(database);
+    var observeLock = new ObserveSql("minidocs.command_d6_lock");
+    using var contenderHost = CreateHost(runtime, keys, observeLock);
+    using var contenderClient = TestClient(contenderHost);
+    var contenderActor = await MetadataLogin(contenderClient, "canonical-owner", password);
+    var duplicate = Guid.NewGuid();
+    await using (var held = await writer.Database.BeginTransactionAsync())
+    {
+      Assert.True(await TranscriptPersistence.TryCreatePendingAsync(writer, workspace, duplicate, "ÄRGER.pdf",
+          null, null, null, null, null, [1], ["Konkurrenz"]));
+      var contender = AssignPending(contenderActor, pending.Id, document, pending.Etag, originalTranscript.Etag, "only_unique");
+      try
+      {
+        var pid = await observeLock.Pid.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        await PostgresWait.ForBlockedAsync(database, pid, contender);
+        await held.CommitAsync();
+      }
+      catch
+      {
+        await held.RollbackAsync();
+        using var abandoned = await contender;
+        throw;
+      }
+      using var rejected = await contender;
+      Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+    }
+
+    Assert.Equal(originalDocument.Etag, (await MetadataRead(actor, docPath)).Etag);
+    Assert.Equal(originalTranscript.Etag, (await MetadataRead(actor, docPath + "/transcript")).Etag);
+    Assert.Empty(await database.TranscriptPages.ObserveAllWorkspaces().AsNoTracking().ToListAsync());
+    Assert.Equal(3, await database.PendingTranscriptPages.ObserveAllWorkspaces().CountAsync());
+    var duplicatePath = $"/pending-transcripts/{duplicate:D}";
+    using (var discarded = await actor.Send(HttpMethod.Delete, duplicatePath, etag: (await MetadataRead(actor, duplicatePath)).Etag))
+      Assert.Equal(HttpStatusCode.NoContent, discarded.StatusCode);
+    using (var matched = await AssignPending(actor, pending.Id, document, pending.Etag, originalTranscript.Etag, "only_unique"))
+      Assert.Equal(HttpStatusCode.OK, matched.StatusCode);
+
+    var saved = await MetadataRead(actor, docPath + "/transcript");
+    var replacement = await MetadataCreate(actor, "/pending-transcripts",
+        new { input.fileName, input.meta, pages = new[] { new { page = 1, text = "Ersatz" } } });
+    using (var rejected = await AssignPending(actor, replacement.Id, document, replacement.Etag, saved.Etag, "only_unique"))
+      Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+    Assert.Equal("Original", (await database.TranscriptPages.ObserveAllWorkspaces().AsNoTracking().SingleAsync()).Text);
+    using (var replaced = await AssignPending(actor, replacement.Id, document, replacement.Etag, saved.Etag, "replace"))
+      Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+    Assert.Equal("Ersatz", (await database.TranscriptPages.ObserveAllWorkspaces().AsNoTracking().SingleAsync()).Text);
+    Assert.Equal(foreignPending.Id, (await database.PendingTranscriptPages.ObserveAllWorkspaces().AsNoTracking().SingleAsync()).PendingId);
+    Assert.Equal(2L, (await database.Documents.ObserveAllWorkspaces().AsNoTracking().SingleAsync(d => d.Id == document)).TranscriptRevision);
+    Assert.False((await database.Documents.ObserveAllWorkspaces().AsNoTracking().SingleAsync(d => d.Id == foreignDocument)).TranscriptPresent);
   }
 
   [Fact]

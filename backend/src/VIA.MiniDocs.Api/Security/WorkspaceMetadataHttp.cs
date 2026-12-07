@@ -16,7 +16,7 @@ namespace VIA.MiniDocs.Api.Security;
 internal sealed record TopicDto(Guid Id, string Name, Guid? ParentId, bool IsSystem);
 internal sealed record TagDto(Guid Id, string Name, string Description, string Color);
 internal sealed record DocumentDto(Guid Id, string Title, string? FileName, string Kind, DateOnly? DocumentDate,
-    Guid TopicId, Guid[] TagIds, int? PageCount, string Availability, DateTime? DeletedAt);
+    Guid TopicId, Guid[] TagIds, int? PageCount, string Availability, DateTime? DeletedAt, string TranscriptStatus);
 internal sealed record TopicItem(TopicDto Topic, string Etag);
 internal sealed record TagItem(TagDto Tag, string Etag);
 internal sealed record DocumentItem(DocumentDto Document, string Etag);
@@ -493,7 +493,11 @@ internal static partial class WorkspaceMetadataHttp
         DocumentAvailability.Available => "available",
         DocumentAvailability.Missing => "missing",
         _ => throw new InvalidOperationException("Unexpected visible availability.")
-      }, data.Row.DeletedAt), Etag(data.Row.Version));
+      }, data.Row.DeletedAt, TranscriptStatus(data.Row)), Etag(data.Row.Version));
+
+  // The aggregate already owns these flags. Never load transcript text for metadata lists or search.
+  private static string TranscriptStatus(Document row) =>
+      !row.TranscriptPresent ? "missing" : row.TranscriptEdited ? "edited" : "available";
 
   private static IResult WithTag<T>(T value, long version, string? location = null) =>
       new TaggedResult(location is null ? Results.Ok(value) : Results.Created(location, value), Etag(version));

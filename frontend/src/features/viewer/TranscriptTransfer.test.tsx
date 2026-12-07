@@ -123,3 +123,21 @@ it('überträgt Seitenänderungen vor Rückkehr und öffnet danach die aktuellen
   await act(async () => {});
   expect(Channel.channels.size).toBe(0);
 });
+
+it('bestätigt Metadaten aus einem separaten Demo-Tab erst nach Übernahme in die Übersicht', async () => {
+  vi.stubGlobal('BroadcastChannel', Channel);
+  const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+  const app = render(<App />);
+  const row = app.container.querySelector<HTMLElement>('[data-document-id="demo-1"]')!;
+  fireEvent.click(within(row).getByRole('button', { name: 'In neuem Tab öffnen' }));
+  const url = new URL(String(open.mock.calls[0][0]));
+  window.history.replaceState({}, '', url.pathname + url.search);
+  const tab = render(<StandaloneViewer />);
+  const ui = within(tab.container);
+  fireEvent.click(await ui.findByRole('button', { name: 'Titel und Datum bearbeiten' }));
+  fireEvent.change(ui.getByRole('textbox', { name: 'Titel' }), { target: { value: 'Tab-Titel' } });
+  fireEvent.click(ui.getByRole('button', { name: 'Speichern' }));
+  await waitFor(() => expect(ui.getByRole('heading', { name: 'Tab-Titel' })).toBeInTheDocument());
+  expect(within(row).getByText('Tab-Titel')).toBeInTheDocument();
+  expect(ui.queryByRole('form', { name: 'Dokumentmetadaten bearbeiten' })).not.toBeInTheDocument();
+});

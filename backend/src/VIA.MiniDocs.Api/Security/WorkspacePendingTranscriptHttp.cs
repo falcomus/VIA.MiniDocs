@@ -41,7 +41,8 @@ internal static partial class WorkspaceMetadataHttp
     // Candidate discovery never resolves a same-name ambiguity. Only confirmed document identities are candidates.
     return rows.Select(p => new PendingSnapshot(p, documents.Where(d => d.WorkspaceId == p.WorkspaceId &&
         p.Status == PendingTranscriptStatus.Pending && d.ViaFileId != null && d.FileName != null &&
-        EF.Functions.Collate(d.FileName!, "de-x-icu").ToLower() == EF.Functions.Collate(p.FileName, "de-x-icu").ToLower())
+        EF.Functions.Collate(MiniDocsDbContext.NormalizeFileName(d.FileName!), "de-x-icu").ToLower() ==
+        EF.Functions.Collate(MiniDocsDbContext.NormalizeFileName(p.FileName), "de-x-icu").ToLower())
         .OrderBy(d => d.Id).Select(d => d.Id).ToArray()));
   }
 
@@ -168,7 +169,7 @@ internal static partial class WorkspaceMetadataHttp
     if (transcriptError is not null) return transcriptError;
     var (input, error) = await BoundedJson.ReadAsync<PendingAssignInput>(ctx, ct);
     if (error is not null) return error;
-    if (input is null || input.DocumentId == Guid.Empty || input.ConflictAction is not ("replace" or "cancel"))
+    if (input is null || input.DocumentId == Guid.Empty || input.ConflictAction is not ("replace" or "cancel" or "only_unique"))
       return BoundedJson.Invalid(ctx);
 
     return await Write(ctx, db, async (workspace, token) =>
@@ -180,7 +181,14 @@ internal static partial class WorkspaceMetadataHttp
       if (pendingMatch != Etag(pending.Row.Version) || transcriptMatch != Etag(document.TranscriptRevision))
         return SessionHttp.Problem(ctx, 412, "version_mismatch", "The resource version changed.");
       if (pending.Row.Status != PendingTranscriptStatus.Pending || !pending.Candidates.Contains(document.Id) ||
+          (input.ConflictAction == "only_unique" && pending.Candidates.Length != 1) ||
           (document.TranscriptPresent && input.ConflictAction != "replace")) return Conflict(ctx);
+      // Several waiting transcriptions for the same name are also ambiguous.
+      if (input.ConflictAction == "only_unique" && await OwnPending(db, workspace).AnyAsync(p =>
+          p.Id != id && p.Status == PendingTranscriptStatus.Pending &&
+          EF.Functions.Collate(MiniDocsDbContext.NormalizeFileName(p.FileName), "de-x-icu").ToLower() ==
+          EF.Functions.Collate(MiniDocsDbContext.NormalizeFileName(pending.Row.FileName), "de-x-icu").ToLower(), token))
+        return Conflict(ctx);
       if (await db.PendingTranscriptPages.AsNoTracking().AnyAsync(p => p.WorkspaceId == workspace && p.PendingId == id &&
           p.PageNo > (document.PageCount ?? 1), token)) return Conflict(ctx);
 
@@ -233,8 +241,9 @@ internal static partial class WorkspaceMetadataHttp
     }, ct);
   }
 
+  // Same ordered default palette as frontend/src/features/documents/tags.ts. Existing colors are not changed.
   private static readonly string[] ImportTagColors =
-      ["#2e7d4f", "#b7791f", "#c0392b", "#2b6cb0", "#2c7a7b", "#6b46c1", "#d53f8c", "#4a5568", "#9c4221", "#2f855a"];
+      ["#2e7d4f", "#b7791f", "#c0392b", "#2b6cb0", "#2c7a7b", "#6b46c1", "#d53f8c", "#4a5568", "#9c4221", "#2f855a", "#225b79", "#b54708"];
 
   private static bool TryReadImportTags(string? source, out List<string> tags)
   {

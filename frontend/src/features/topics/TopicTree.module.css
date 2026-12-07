@@ -8,7 +8,7 @@
   margin-left: 16px;
 }
 .item {
-  margin: 1px 8px;
+  margin: 1px var(--navigation-row-inset);
 }
 .children .item {
   margin-right: 0;
@@ -18,10 +18,11 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  height: 31px;
-  padding: 0 8px 0 6px;
-  gap: 6px;
+  min-height: 32px;
+  padding: 0 var(--navigation-row-inset) 0 var(--navigation-row-padding);
+  gap: var(--navigation-disclosure-gap);
   border-radius: 6px;
+  font-size: 14px;
   color: var(--tree-text);
 }
 .itemRow:hover {
@@ -29,21 +30,26 @@
 }
 .selected,
 .selected:hover {
-  background: var(--sel);
-  box-shadow: inset 3px 0 var(--selected-indicator);
+  background: var(--selection-strong);
+  color: var(--selection-on-strong);
+  box-shadow: inset 3px 0 var(--selection-edge);
 }
 .itemRow.drop {
   outline: 2px dashed var(--accent-2);
   outline-offset: -2px;
   background: var(--accent-weak);
 }
+.selected.drop {
+  background: var(--selection-strong);
+  outline-color: var(--selection-on-strong);
+}
 .disclosure,
 .disclosureSpacer {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: var(--navigation-disclosure-width);
+  height: 24px;
 }
 .disclosure {
   padding: 0;
@@ -57,8 +63,8 @@
   background: var(--line);
 }
 .disclosure svg {
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
   transition: transform 0.15s;
 }
 .disclosure svg.expanded {
@@ -67,10 +73,11 @@
 .topicButton {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-start;
+  gap: var(--navigation-label-gap);
   flex: 1;
   min-width: 0;
-  height: 100%;
+  min-height: 32px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -79,33 +86,45 @@
   cursor: pointer;
 }
 .selected .topicButton {
-  color: var(--text);
+  color: var(--selection-on-strong);
   font-weight: 600;
 }
-.folder,
-.system {
-  width: 17px;
-  height: 17px;
-  color: var(--icon-muted);
+.selected .disclosure {
+  color: var(--selection-on-strong);
 }
-.selected .folder {
-  color: var(--accent-icon);
+.selected .disclosure:hover {
+  background: var(--accent-hover);
 }
-.system {
+.selected .topicButton:focus-visible,
+.selected .disclosure:focus-visible {
+  outline: 2px solid var(--selection-on-strong);
+  outline-offset: -2px;
+}
+.topicButton > .folder,
+.topicButton > .system {
+  width: var(--navigation-icon-size);
+  height: var(--navigation-icon-size);
+  flex: none;
+  color: var(--text-soft);
+}
+.topicButton > .system {
   color: var(--hot);
 }
 .topicLabel {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: left;
 }
 .empty {
   padding: 0 18px;
   color: var(--muted);
 }
 .count {
+  flex: none;
   margin-left: auto;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -115,7 +134,7 @@
   border-radius: 9px;
   padding: 0 6px;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 22px;
 }
 .separator {
   height: 1px;
@@ -126,8 +145,8 @@
   position: fixed;
   z-index: 60;
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--dialog-border);
+  border-radius: 8px;
   box-shadow: var(--shadow-lg);
   padding: 6px;
   min-width: 200px;
@@ -140,12 +159,13 @@
   border: 0;
   background: transparent;
   text-align: left;
-  padding: 7px 10px;
+  padding: 5px 8px;
+  min-height: 32px;
   border-radius: 6px;
   cursor: pointer;
 }
 .menu button:hover:not(:disabled) {
-  background: var(--line2);
+  background: var(--sel);
 }
 .menu button:disabled {
   opacity: 0.45;
@@ -162,7 +182,7 @@
 .menu button svg {
   width: 16px;
   height: 16px;
-  color: var(--muted);
+  color: var(--text-secondary);
 }
 .menu button.danger svg {
   color: var(--danger);
@@ -174,11 +194,31 @@
   }
 }
 
-.completeIcon {
-  width: 17px;
-  height: 17px;
+.topicButton > .completeIcon {
+  width: var(--navigation-icon-size);
+  height: var(--navigation-icon-size);
+  flex: none;
   color: var(--success);
 }
 .completeLabel {
   color: var(--success);
+}
+.selected .folder,
+.selected .system,
+.selected .completeIcon,
+.selected .completeLabel,
+.selected .count {
+  color: var(--selection-on-strong);
+}
+.selected .hot {
+  background: var(--selection-on-strong);
+  color: var(--selection-strong);
+}
+
+@media (forced-colors: active) {
+  .selected,
+  .selected:hover {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }

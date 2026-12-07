@@ -16,6 +16,7 @@ import styles from './DocumentList.module.css';
 export interface DocumentItemsProps {
   readonly tags?: readonly TagDefinition[];
   readonly onTags?: (id: string) => void;
+  readonly onDownload?: (id: string) => void;
   readonly onOpen?: (id: string, forceTab: boolean) => void;
   readonly workspace?: DocumentWorkspace;
   readonly documentDrag?: DocumentDrag;
@@ -30,6 +31,7 @@ export function DocumentList({
   tags = demoTags,
   onTags,
   onOpen,
+  onDownload,
   topics = [],
   folders,
   folderCounts,
@@ -117,7 +119,7 @@ export function DocumentList({
               </td>
               <td />
               <td>{folderCounts.get(folder.id) ?? 0} Dok.</td>
-              <td colSpan={3} />
+              <td colSpan={workspace?.searchActive ? 4 : 3} />
             </tr>
           ))}
           {documents.map((document) => (
@@ -184,6 +186,7 @@ export function DocumentList({
                 <DocumentActions
                   document={document}
                   onTags={onTags ? () => onTags(document.id) : undefined}
+                  onDownload={onDownload ? () => onDownload(document.id) : undefined}
                   onOpenTab={onOpen ? () => onOpen(document.id, true) : undefined}
                 />
               </td>

@@ -2,21 +2,27 @@ import type { TranscriptOperation } from './transcriptOperations';
 import { setDocumentTags } from './tagOperations';
 import { searchDocuments, sortByRelevance } from '../search/search';
 import type { SearchControlsState } from '../search/useSearchState';
-import { useMemo, useReducer, useState } from 'react';
+import { useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { Topic } from '../topics/topic.types';
 import type { DocumentSummary } from './document.types';
+import type { TranscriptImport } from './transcriptImport';
+import type { TagDefinition } from './tags';
 import { documentReducer, sortDocuments } from './documentOperations';
 import type { DocumentSort } from './documentOperations';
 import type { PersistentWorkspace } from './usePersistentWorkspace';
 import { searchPath, usePersistentSearch } from '../search/usePersistentSearch';
 import { documentSummaryFromApi } from './documentSummaryFromApi';
+import { canChangeMetadata, type DocumentMetadataChange } from './documentMetadata';
+import { documentBatchError } from './documentBatchPolicy';
 /** Keeps selection by stable ID; range selection uses the same sorted sequence as rendering. */
 export function useDocumentWorkspace(
   initial: readonly DocumentSummary[],
   topics: readonly Topic[],
+  initialTags: readonly TagDefinition[],
   topicId: string,
   search: SearchControlsState,
-  persistent?: PersistentWorkspace,
+  persistent: PersistentWorkspace | undefined,
+  sessionScope: AbortSignal,
 ) {
   const [state, dispatch] = useReducer(documentReducer, {
     documents: initial,
@@ -24,7 +30,17 @@ export function useDocumentWorkspace(
     anchor: null,
     undo: null,
     message: '',
+    pendingTranscripts: [],
+    pendingNotice: '',
+    demoTags: initialTags,
   });
+  const tags = persistent?.tags ?? state.demoTags ?? initialTags;
+  const previousScope = useRef(sessionScope);
+  useLayoutEffect(() => {
+    if (previousScope.current === sessionScope) return;
+    previousScope.current = sessionScope;
+    dispatch({ type: 'workspace-reset', documents: initial, tags: initialTags });
+  }, [initial, initialTags, sessionScope]);
   const [sort, setSort] = useState<DocumentSort>('date-desc');
   const [searchSort, setSearchSort] = useState<DocumentSort | 'relevance'>('relevance');
   const [zoom, setZoom] = useState(190);
@@ -80,6 +96,15 @@ export function useDocumentWorkspace(
   const selected = state.selected.filter((id) => visibleIds.includes(id));
   return {
     ...state,
+    changeDemoTrash: (
+      type: 'demo-trash' | 'demo-restore' | 'demo-purge',
+      ids: readonly string[],
+    ) => {
+      if (!persistent && !sessionScope.aborted) dispatch({ type, ids });
+    },
+    tags,
+    saveLocalTag: (tag: TagDefinition) => dispatch({ type: 'demo-tag-save', tag }),
+    deleteLocalTag: (id: string) => dispatch({ type: 'demo-tag-delete', id }),
     documents,
     undo: persistent ? persistent.undo : state.undo,
     selected,
@@ -97,8 +122,28 @@ export function useDocumentWorkspace(
     zoom,
     setZoom: (value: number) => setZoom(Math.max(110, Math.min(380, Math.round(value / 10) * 10))),
     setMessage: (value: string) => dispatch({ type: 'message', value }),
-    importDocuments: (documents: readonly DocumentSummary[]) =>
-      dispatch({ type: 'import', documents }),
+    importDocuments: (
+      documents: readonly DocumentSummary[],
+      entries: readonly TranscriptImport[],
+      archiveTargets: ReadonlyMap<TranscriptImport, string>,
+    ) => dispatch({ type: 'import-batch', documents, entries, archiveTargets, tags }),
+    addPendingTranscripts: (entries: readonly TranscriptImport[]) =>
+      dispatch({ type: 'pending-add', entries, tags }),
+    removePendingTranscript: (entry: TranscriptImport) =>
+      dispatch({ type: 'pending-remove', entry }),
+    assignPendingTranscript: (
+      entry: TranscriptImport,
+      expected: DocumentSummary,
+      replace: boolean,
+    ) =>
+      dispatch({
+        type: 'pending-assign',
+        entry,
+        documentId: expected.id,
+        expected,
+        replace,
+        tags,
+      }),
     setPdfPages: (id: string, blob: Blob, pages: number) =>
       dispatch({ type: 'pdf-pages', id, blob, pages }),
     clear: () => dispatch({ type: 'clear' }),
@@ -115,6 +160,14 @@ export function useDocumentWorkspace(
         toggle: checkbox || !!event.ctrlKey || !!event.metaKey,
         range: !checkbox && !!event.shiftKey,
       }),
+    saveMetadata: async (change: DocumentMetadataChange) => {
+      if (sessionScope.aborted) return false;
+      if (persistent) return persistent.saveMetadata(change);
+      const current = state.documents.find((doc) => doc.id === change.id);
+      if (!current || !canChangeMetadata(current, change)) return false;
+      dispatch({ type: 'metadata', change });
+      return true;
+    },
     editTranscript: (id: string, operation: TranscriptOperation) =>
       dispatch({
         type: 'transcript',
@@ -132,7 +185,13 @@ export function useDocumentWorkspace(
                 .map((document) => document.id),
       }),
     setTag: (ids: readonly string[], tagId: string, on: boolean) => {
+      const problem = documentBatchError(ids.length);
+      if (problem) {
+        dispatch({ type: 'message', value: problem });
+        return Promise.resolve(false);
+      }
       const allowed = ids.filter((id) => visibleIds.includes(id));
+      if (!allowed.length) return Promise.resolve(false);
       if (persistent) {
         return allowed.length
           ? persistent.setTag(
@@ -162,14 +221,20 @@ export function useDocumentWorkspace(
       }),
     update: (update: (documents: readonly DocumentSummary[]) => readonly DocumentSummary[]) =>
       dispatch({ type: 'update', update }),
-    move: (ids: readonly string[], target: string, versions?: ReadonlyMap<string, string>) =>
-      persistent
+    move: (ids: readonly string[], target: string, versions?: ReadonlyMap<string, string>) => {
+      const problem = documentBatchError(ids.length);
+      if (problem) {
+        dispatch({ type: 'message', value: problem });
+        return Promise.resolve(false);
+      }
+      return persistent
         ? persistent.move(
             ids,
             target,
             versions ?? new Map(documents.map((doc) => [doc.id, doc.etag ?? ''])),
           )
-        : dispatch({ type: 'move', ids, target, topics }),
+        : dispatch({ type: 'move', ids, target, topics });
+    },
     undoMove: () => (persistent ? void persistent.undoMove() : dispatch({ type: 'undo', topics })),
   };
 }

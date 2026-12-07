@@ -37,7 +37,7 @@ export function documentSelectionProps(
     },
     onDragStart: (event: React.DragEvent<HTMLElement>) => {
       event.stopPropagation();
-      drag.start(id, event.dataTransfer);
+      if (!drag.start(id, event.dataTransfer)) event.preventDefault();
     },
   };
 }

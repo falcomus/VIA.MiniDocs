@@ -49,7 +49,11 @@ it.each(['Kachelansicht', 'Listenansicht'])(
 );
 it('behält Alle-Auswahl beim Ansichtwechsel und bereinigt sie beim Themenwechsel', () => {
   render(<App />);
-  fireEvent.click(screen.getByRole('button', { name: 'Alle auswählen' }));
+  const controls = within(screen.getByRole('group', { name: 'Ansichtssteuerung' }));
+  const selectAll = controls.getByRole('button', { name: 'Alle auswählen' });
+  expect(screen.getAllByRole('button', { name: 'Alle auswählen' })).toHaveLength(1);
+  fireEvent.click(selectAll);
+  expect(controls.queryByRole('button', { name: 'Alle auswählen' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Listenansicht' }));
   expect(checkbox()).toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'Alle auswählen' })).toBeChecked();
@@ -90,6 +94,8 @@ it('begrenzt Kachelzoom und deaktiviert ihn für die Liste', () => {
   expect(zoom).toHaveAttribute('max', '380');
   expect(zoom).toHaveAttribute('step', '10');
   fireEvent.change(zoom, { target: { value: '380' } });
+  expect(zoom).toHaveAttribute('aria-valuetext', '380 Pixel Kachelbreite');
+  expect(screen.queryByText('380 px')).not.toBeInTheDocument();
   expect(screen.getByRole('list', { name: 'Kachelansicht' })).toHaveStyle('--tile: 380px');
   fireEvent.click(screen.getByRole('button', { name: 'Listenansicht' }));
   expect(zoom).toBeDisabled();

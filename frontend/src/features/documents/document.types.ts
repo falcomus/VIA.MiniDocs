@@ -9,6 +9,8 @@ export interface DocumentSummary {
   readonly date: string | null;
   readonly pages: number | null;
   readonly metadataOnly?: boolean;
+  /** Compact server aggregate status; it does not imply the transcript pages are loaded. */
+  readonly transcriptStatus?: 'missing' | 'available' | 'edited';
   readonly demoUrl?: string;
   readonly sizeBytes?: number;
   readonly source?: { readonly kind: 'pdf'; readonly blob: Blob };

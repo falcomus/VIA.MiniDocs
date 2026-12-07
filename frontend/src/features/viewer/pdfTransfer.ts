@@ -2,6 +2,7 @@ import type { DocumentSummary } from '../documents/document.types';
 import type { TagDefinition } from '../documents/tags';
 import type { Topic } from '../topics/topic.types';
 import type { TranscriptOperation } from '../documents/transcriptOperations';
+import { metadataError, type DocumentMetadataChange, type DocumentMetadataFields } from '../documents/documentMetadata';
 
 export const channelName = 'via.minidocs.pdf-transfer.v1';
 export type TopicUpdate = {
@@ -21,6 +22,28 @@ export function isTopicUpdate(value: unknown): value is TopicUpdate {
     typeof v.documentId === 'string' &&
     typeof v.topicId === 'string'
   );
+}
+export type MetadataUpdate = {
+  kind: 'metadata-update';
+  owner: string;
+  requestId: string;
+  change: DocumentMetadataChange;
+};
+function isMetadataFields(value: unknown): value is DocumentMetadataFields {
+  if (!value || typeof value !== 'object') return false;
+  const fields = value as Record<string, unknown>;
+  return typeof fields.title === 'string' && (fields.date === null || typeof fields.date === 'string');
+}
+export function isMetadataUpdate(value: unknown): value is MetadataUpdate {
+  if (!value || typeof value !== 'object') return false;
+  const message = value as Record<string, unknown>;
+  if (message.kind !== 'metadata-update' || typeof message.owner !== 'string' ||
+      typeof message.requestId !== 'string' || !message.change || typeof message.change !== 'object')
+    return false;
+  const change = message.change as Record<string, unknown>;
+  return typeof change.id === 'string' && isMetadataFields(change.expected) &&
+    isMetadataFields(change.fields) && change.fields.title === change.fields.title.trim() &&
+    !metadataError(change.fields);
 }
 export type PdfRequest = { kind: 'request'; requestId: string; documentId: string; owner?: string };
 export type TranscriptUpdate = {

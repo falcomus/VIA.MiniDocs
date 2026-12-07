@@ -1,3 +1,4 @@
+import type { ImportOutcome } from './importResult';
 import { useCallback, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { ApiError, errorMessage } from '../auth/api';
@@ -50,9 +51,9 @@ async function persistImportPages(
   pages: number | null,
   signal: AbortSignal,
   report: (failure: unknown, signal: AbortSignal) => void,
-): Promise<string | null> {
+): Promise<{ reason: string; uncertain?: boolean } | null> {
   if (pages === null || !Number.isInteger(pages) || pages < 1 || pages > 100000)
-    return 'Die Seitenzahl konnte nicht gespeichert werden.';
+    return { reason: 'Die Seitenzahl konnte nicht gespeichert werden.' };
   // Keep a value already established by another authorized path.
   if (row.document.pageCount !== null) return null;
   try {
@@ -68,7 +69,11 @@ async function persistImportPages(
     if (signal.aborted) throw failure;
     if (failure instanceof ApiError && (failure.status === 401 || failure.code === 'forbidden'))
       report(failure, signal);
-    return `Seitenzahl nicht gespeichert: ${errorMessage(failure)}`;
+    const uncertain = !(failure instanceof ApiError) || failure.status >= 500;
+    return {
+      reason: `Seitenzahl ${uncertain ? 'nicht bestätigt' : 'nicht gespeichert'}: ${errorMessage(failure)}`,
+      uncertain,
+    };
   }
 }
 
@@ -149,32 +154,59 @@ export function usePersistentUploads({
     [api, scopeKey, refreshAfterRecovery, report],
   );
 
-  async function importFiles(files: readonly File[]) {
+  async function importFiles(files: readonly File[], stop?: AbortSignal) {
     const signal = current.current?.signal;
     if (!signal || signal.aborted || !topicId || importing.current === signal) return null;
     importing.current = signal;
     const errors: string[] = [];
+    const outcomes: ImportOutcome[] = [];
+    const finish = (blocked: boolean, messages = errors) => ({
+      count,
+      errors: messages,
+      blocked,
+      outcomes: [
+        ...outcomes,
+        ...files.slice(outcomes.length).map((file): ImportOutcome => ({
+          name: file.name,
+          status: stop?.aborted ? 'aborted' : 'not-started',
+          reason: stop?.aborted
+            ? 'Import abgebrochen.'
+            : blocked
+              ? 'Ein vorheriger Upload muss geklärt werden.'
+              : 'Der Vorgang wurde angehalten.',
+        })),
+      ],
+    });
     let count = 0;
     let processed = 0;
     try {
-      if (pendingUpload(scopeKey)) return { count: 0, errors: [unknownMessage] };
+      if (pendingUpload(scopeKey)) return finish(true, [unknownMessage]);
       const clear = await reconcileStored(signal, true);
       if (signal.aborted) return null;
-      if (!clear || pendingUpload(scopeKey)) return { count: 0, errors: [pendingMessage] };
+      if (stop?.aborted) return finish(!clear);
+      if (!clear || pendingUpload(scopeKey)) return finish(true, [pendingMessage]);
       setRecoveryError('');
       for (const file of files) {
         if (signal.aborted) return null;
+        if (stop?.aborted) break;
         processed++;
         if (file.size > maximumUploadBytes) {
+          outcomes.push({ name: file.name, status: 'failed', reason: 'PDF größer als 25 MiB.' });
           errors.push(`${file.name}: Die PDF-Datei überschreitet 25 MiB.`);
           continue;
         }
         const parsed = await importPdfs([file]);
         if (signal.aborted) return null;
+        if (stop?.aborted) break;
         errors.push(...parsed.errors);
         const imported = parsed.documents[0];
-        if (!imported) continue;
+        if (!imported) {
+          outcomes.push(...parsed.outcomes);
+          continue;
+        }
         const requestId = crypto.randomUUID();
+        const outcome = (status: ImportOutcome['status'], reason?: string, documentId?: string) =>
+          outcomes.push({ name: file.name, status, reason, requestId, documentId });
         const form = new FormData();
         form.append('metadata', JSON.stringify({ title: imported.title, kind: 'note', topicId }));
         form.append(
@@ -183,6 +215,7 @@ export function usePersistentUploads({
           file.name,
         );
         const result = await run(async (writeSignal) => {
+          if (stop?.aborted) return { kind: 'aborted' as const };
           // Write the correlation before any possible POST, never recover by sending the file again.
           rememberUpload(scopeKey, requestId);
           try {
@@ -197,14 +230,10 @@ export function usePersistentUploads({
               const row = response.data;
               if (!row.document.id || !row.etag) throw new Error('Unvollständige Upload-Antwort.');
               forgetUpload(scopeKey, requestId);
-              const pageError = await persistImportPages(
-                api,
-                row,
-                imported.pages,
-                writeSignal,
-                report,
-              );
-              return { kind: 'completed' as const, pageError };
+              const pageError = stop?.aborted
+                ? { reason: 'Die Seitenzahl wurde wegen des Abbruchs nicht übertragen.' }
+                : await persistImportPages(api, row, imported.pages, writeSignal, report);
+              return { kind: 'completed' as const, pageError, documentId: row.document.id };
             }
             if (response.response.status === 202 && 'requestId' in response.data) {
               const location = response.response.headers.get('Location');
@@ -228,13 +257,24 @@ export function usePersistentUploads({
         });
         if (signal.aborted) return null;
         if (!result) {
+          outcome(pendingUpload(scopeKey) ? 'unconfirmed' : 'not-started', unknownMessage);
           if (pendingUpload(scopeKey)) setRecoveryError(unknownMessage);
           errors.push(`${file.name}: Der Import konnte nicht gestartet oder bestätigt werden.`);
           break;
         }
+        if (result.kind === 'aborted') {
+          outcome('aborted');
+          break;
+        }
         if (result.kind === 'completed') {
           count++;
-          if (result.pageError) errors.push(`${file.name}: ${result.pageError}`);
+          outcome(
+            result.pageError ? 'warning' : 'success',
+            result.pageError?.reason,
+            result.documentId,
+          );
+          if (result.pageError) errors.push(`${file.name}: ${result.pageError.reason}`);
+          if (result.pageError?.uncertain) return finish(true);
           continue;
         }
         // Poll outside the write lock so independent metadata operations stay available.
@@ -253,6 +293,7 @@ export function usePersistentUploads({
             forgetUpload(scopeKey, requestId);
             setRecoveryError('');
           }
+          outcome(pendingUpload(scopeKey) ? 'unconfirmed' : 'failed', errorMessage(result.failure));
           report(result.failure, signal);
           errors.push(`${file.name}: ${errorMessage(result.failure)}`);
           break;
@@ -265,6 +306,7 @@ export function usePersistentUploads({
         } catch (failure) {
           if (signal.aborted) return null;
           report(failure, signal);
+          outcome('unconfirmed', unknownMessage);
           setRecoveryError(unknownMessage);
           errors.push(`${file.name}: ${unknownMessage}`);
           break;
@@ -276,11 +318,13 @@ export function usePersistentUploads({
           errors.push(
             `${file.name}: Der Upload konnte nicht gestartet werden. Bitte versuche es später erneut.`,
           );
+          outcome('failed', 'Der Upload wurde nicht versandt.');
           // Do not immediately consume another upload slot for the rest of the batch.
           break;
         }
         if (!status || status === 'not_found' || !isTerminalUpload(status)) {
           const unresolved = status === 'not_found' ? null : status;
+          outcome('unconfirmed', uploadMessage(unresolved));
           setRecoveryError(uploadMessage(unresolved));
           errors.push(`${file.name}: ${uploadMessage(unresolved)}`);
           break;
@@ -290,6 +334,13 @@ export function usePersistentUploads({
         if (status.state === 'completed' && status.documentId) {
           count++;
           const id = status.documentId;
+          if (stop?.aborted) {
+            outcome(
+              'warning',
+              'Upload bestätigt. Die Seitenzahl wurde wegen des Abbruchs nicht übertragen.',
+            );
+            return finish(false);
+          }
           const pages = await run(async (writeSignal) => {
             const { data } = await api.request<DocumentItem>(
               `/api/v1/documents/${id}`,
@@ -300,14 +351,21 @@ export function usePersistentUploads({
             );
             if (data.document.id !== id) throw new Error('Dokument stimmt nicht überein.');
             return {
-              error: await persistImportPages(api, data, imported.pages, writeSignal, report),
+              error: stop?.aborted
+                ? { reason: 'Die Seitenzahl wurde wegen des Abbruchs nicht übertragen.' }
+                : await persistImportPages(api, data, imported.pages, writeSignal, report),
             };
           });
+          outcome(!pages || pages.error ? 'warning' : 'success', pages?.error?.reason, id);
           if (!pages || pages.error)
             errors.push(
-              `${file.name}: ${pages?.error ?? 'Die Seitenzahl konnte nicht gespeichert werden.'}`,
+              `${file.name}: ${pages?.error?.reason ?? 'Die Seitenzahl konnte nicht gespeichert werden.'}`,
             );
-        } else errors.push(`${file.name}: ${uploadMessage(status)}`);
+          if (!pages || pages.error?.uncertain) return finish(true);
+        } else {
+          outcome('failed', uploadMessage(status));
+          errors.push(`${file.name}: ${uploadMessage(status)}`);
+        }
         await refreshAfterRecovery(signal);
       }
     } catch (failure) {
@@ -319,7 +377,7 @@ export function usePersistentUploads({
     }
     if (processed < files.length)
       errors.push(`${files.length - processed} weitere PDF-Dateien wurden nicht gestartet.`);
-    return { count, errors };
+    return finish(Boolean(pendingUpload(scopeKey)));
   }
 
   return { recoveryError, importFiles, reconcileStored };

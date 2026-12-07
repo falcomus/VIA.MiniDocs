@@ -6,9 +6,12 @@ import type { TagDefinition } from '../documents/tags';
 import type { Topic } from '../topics/topic.types';
 import { useTheme } from '../settings/useTheme';
 import { DocumentViewer } from './DocumentViewer';
+import { Icon } from '../../components/Icon';
+import styles from './DocumentViewer.module.css';
 import { channelName, matchesResponse } from './pdfTransfer';
 import type { PdfResponse } from './pdfTransfer';
 import type { TranscriptOperation } from '../documents/transcriptOperations';
+import type { DocumentMetadataChange } from '../documents/documentMetadata';
 
 /** A received Blob belongs to this tab; no continued connection or opener is needed. */
 export function StandaloneViewer() {
@@ -30,6 +33,7 @@ export function StandaloneViewer() {
   } | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const pendingIds = useRef(new Set<string>());
+  const metadataRequest = useRef<{ id: string; complete: (confirmed: boolean) => void } | null>(null);
   const returnRequested = useRef(false);
   const closeAfterAck = () => {
     window.close();
@@ -56,6 +60,26 @@ export function StandaloneViewer() {
     }, 5000);
     channel.onmessage = (event: MessageEvent<unknown>) => {
       const data = event.data as Record<string, unknown> | null;
+      if (
+        owner &&
+        data?.kind === 'document-unavailable' &&
+        data.owner === owner &&
+        (data.documentId === undefined || data.documentId === id)
+      ) {
+        window.clearTimeout(timeout);
+        pendingIds.current.clear();
+        metadataRequest.current?.complete(false);
+        setPending(0);
+        channel.close();
+        channelRef.current = null;
+        setTransfer('missing');
+        return;
+      }
+      if (owner && data?.kind === 'metadata-result' && data.owner === owner &&
+          metadataRequest.current && data.requestId === metadataRequest.current.id) {
+        metadataRequest.current.complete(data.confirmed === true);
+        return;
+      }
       if (
         owner &&
         data?.kind === 'transcript-ack' &&
@@ -92,6 +116,7 @@ export function StandaloneViewer() {
       window.clearTimeout(timeout);
       channel.close();
       channelRef.current = null;
+      metadataRequest.current?.complete(false);
     };
   }, [demo, id, isViewer, owner]);
   if (
@@ -121,6 +146,23 @@ export function StandaloneViewer() {
         topicState={topicState}
         tags={received?.tags ?? initialTags}
         owner={owner}
+        onSaveMetadata={owner ? (change) => {
+          const channel = channelRef.current;
+          if (!channel || metadataRequest.current) return Promise.resolve(false);
+          const requestId = crypto.randomUUID();
+          return new Promise<boolean>((resolve) => {
+            const timeout = window.setTimeout(() => complete(false), 5000);
+            function complete(confirmed: boolean) {
+              window.clearTimeout(timeout);
+              if (metadataRequest.current?.id === requestId) metadataRequest.current = null;
+              resolve(confirmed);
+            }
+            metadataRequest.current = { id: requestId, complete };
+            try {
+              channel.postMessage({ kind: 'metadata-update', owner, requestId, change });
+            } catch { complete(false); }
+          });
+        } : undefined}
         onMove={(documentId, topicId) => {
           if (!owner || !channelRef.current) return;
           const requestId = crypto.randomUUID();
@@ -164,13 +206,16 @@ export function StandaloneViewer() {
 }
 function Unavailable() {
   return (
-    <main>
+    <main className={styles.unavailable}>
+      <Icon name="file" className={styles.unavailableIcon} />
       <h1>Dokument nicht verfügbar</h1>
       <p>
         Das Dokument konnte nicht aus dem Hauptfenster übernommen werden. Öffnen Sie es dort erneut;
         nach Neuladen gehen lokale PDFs verloren.
       </p>
-      <a href={window.location.pathname}>Zur Dokumentübersicht</a>
+      <a className={styles.actionButton} href={window.location.pathname}>
+        Zur Dokumentübersicht
+      </a>
     </main>
   );
 }
@@ -182,6 +227,7 @@ function StandaloneDocument({
   tags,
   owner,
   onEdit,
+  onSaveMetadata,
   onMove,
   topicState,
   onReturn,
@@ -193,6 +239,7 @@ function StandaloneDocument({
   readonly tags: readonly TagDefinition[];
   readonly owner: string;
   readonly onEdit: (id: string, operation: TranscriptOperation) => void;
+  readonly onSaveMetadata?: (change: DocumentMetadataChange) => Promise<boolean>;
   readonly onMove: (id: string, topicId: string) => void;
   readonly topicState: { documentId: string; topicId: string; topics: readonly Topic[] } | null;
   readonly onReturn?: () => void;
@@ -216,6 +263,11 @@ function StandaloneDocument({
   return (
     <DocumentViewer
       owner={owner}
+      onSaveMetadata={onSaveMetadata ? async (change) => {
+        if (!(await onSaveMetadata(change))) return false;
+        dispatch({ type: 'metadata', change });
+        return true;
+      } : undefined}
       onReturnOverview={onReturn}
       onPdfPages={(id, blob, pages) => dispatch({ type: 'pdf-pages', id, blob, pages })}
       getSource={(id) => {

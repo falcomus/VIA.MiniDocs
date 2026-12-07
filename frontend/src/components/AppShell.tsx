@@ -21,6 +21,7 @@ export function AppShell({
   onSearchChange,
   tags,
   onManageTags,
+  onDemoReset,
   openingMode,
   onOpeningModeChange,
   onImport,
@@ -35,6 +36,7 @@ export function AppShell({
   readonly accountActions?: ReactNode;
   readonly nestedModalOpen?: boolean;
   readonly tags: readonly TagDefinition[];
+  readonly onDemoReset?: () => void;
   readonly onManageTags: () => void;
   readonly openingMode: OpeningMode;
   readonly onOpeningModeChange: (mode: OpeningMode) => void;
@@ -52,6 +54,7 @@ export function AppShell({
           onSearchChange={onSearchChange}
           tags={tags}
           onManageTags={onManageTags}
+          onDemoReset={onDemoReset}
           openingMode={openingMode}
           onOpeningModeChange={onOpeningModeChange}
           onImport={onImport}
@@ -74,6 +77,7 @@ function Header({
   onSearchChange,
   tags,
   onManageTags,
+  onDemoReset,
   openingMode,
   onOpeningModeChange,
   onImport,
@@ -88,6 +92,7 @@ function Header({
   readonly openingMode: OpeningMode;
   readonly onOpeningModeChange: (mode: OpeningMode) => void;
   readonly tags: readonly TagDefinition[];
+  readonly onDemoReset?: () => void;
   readonly onManageTags: () => void;
   readonly search: SearchControlsState;
   readonly onSearchChange: (state: SearchState) => void;
@@ -112,6 +117,7 @@ function Header({
           type="button"
           className={`${styles.button} ${styles.primary}`}
           disabled={!onImport}
+          title="PDF, ZIP und Transkriptdateien (MD, MARKDOWN, TXT) importieren"
           onClick={() => fileInput.current?.click()}
         >
           <Icon name="upload" />
@@ -120,7 +126,7 @@ function Header({
         <input
           ref={fileInput}
           type="file"
-          accept=".pdf,application/pdf"
+          accept=".pdf,application/pdf,.zip,application/zip,.md,.markdown,.txt,text/plain,.doc,.docx"
           multiple
           aria-label="PDF-Dateien hochladen"
           hidden
@@ -131,6 +137,7 @@ function Header({
         />
         <SettingsMenu
           onManageTags={onManageTags}
+          onDemoReset={onDemoReset}
           openingMode={openingMode}
           onOpeningModeChange={onOpeningModeChange}
         />
@@ -211,6 +218,7 @@ export function Toolbar({
   title,
   ancestors,
   onNavigate,
+  onSelectAll,
 }: {
   readonly searchActive: boolean;
   readonly queryActive: boolean;
@@ -223,6 +231,7 @@ export function Toolbar({
   readonly title: string;
   readonly ancestors: readonly Topic[];
   readonly onNavigate: (id: TopicId) => void;
+  readonly onSelectAll?: () => void;
 }) {
   return (
     <div className={styles.toolbar}>
@@ -238,7 +247,7 @@ export function Toolbar({
           ))}
         <h1>{searchActive ? 'Suchergebnisse' : title}</h1>
       </div>
-      <div className={styles.tools}>
+      <div className={styles.tools} role="group" aria-label="Ansichtssteuerung">
         <select
           className={styles.select}
           aria-label="Sortierung"
@@ -250,9 +259,11 @@ export function Toolbar({
           <option value="date-asc">Datum – älteste zuerst</option>
           <option value="title">Titel A–Z</option>
         </select>
-        <div className={`${styles.segment} ${styles.square}`} aria-label="Ansicht">
+        <div className={`${styles.segment} ${styles.square}`} role="group" aria-label="Ansicht">
           <button
             className={view === 'list' ? styles.active : undefined}
+            type="button"
+            title="Listenansicht"
             aria-label="Listenansicht"
             aria-pressed={view === 'list'}
             onClick={() => onViewChange('list')}
@@ -261,6 +272,8 @@ export function Toolbar({
           </button>
           <button
             className={view === 'grid' ? styles.active : undefined}
+            type="button"
+            title="Kachelansicht"
             aria-label="Kachelansicht"
             aria-pressed={view === 'grid'}
             onClick={() => onViewChange('grid')}
@@ -277,10 +290,16 @@ export function Toolbar({
             step="10"
             value={zoom}
             aria-label="Zoom"
+            aria-valuetext={`${zoom} Pixel Kachelbreite`}
             disabled={view === 'list'}
             onChange={(event) => onZoomChange(Number(event.target.value))}
           />
         </label>
+        {onSelectAll && (
+          <button type="button" className={styles.button} onClick={onSelectAll}>
+            <Icon name="check" /> Alle auswählen
+          </button>
+        )}
       </div>
     </div>
   );

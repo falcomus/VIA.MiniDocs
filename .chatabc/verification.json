@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "projects": [
+    {
+      "id": "dotnet",
+      "kind": "dotnet",
+      "path": "backend/VIA.MiniDocs.sln",
+      "dependsOn": []
+    },
+    {
+      "id": "npm1",
+      "kind": "npm",
+      "path": "backend/package.json",
+      "dependsOn": [
+        "dotnet"
+      ]
+    },
+    {
+      "id": "npm2",
+      "kind": "npm",
+      "path": "frontend/package.json",
+      "dependsOn": [
+        "npm1"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "path": "frontend/src/",
+      "extensions": [
+        ".ts",
+        ".tsx",
+        ".css"
+      ],
+      "projects": [
+        "npm2"
+      ]
+    },
+    {
+      "path": "docs/AP02-VERIFICATION.md",
+      "extensions": [
+        ".md"
+      ],
+      "projects": []
+    }
+  ]
+}

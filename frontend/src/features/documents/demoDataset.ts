@@ -4,7 +4,7 @@ import type { Topic } from '../topics/topic.types';
 import type { TagDefinition } from './tags';
 import { demoDocuments } from './demoDocuments';
 import { demoTopics } from '../topics/demoTopics';
-import { demoTags } from './tags';
+import { defaultTagColor, demoTags } from './tags';
 
 const topics: Topic[] = [
   { id: 'unassigned', parentId: null, name: 'Nicht zugeordnet', systemKey: 'UNASSIGNED' },
@@ -26,7 +26,8 @@ const documents: DocumentSummary[] = (raw?.records ?? []).map((record) => {
     if (!id) {
       id = `tag:${name}`;
       tagIds.set(name, id);
-      tags.push({ id, name, description: '', color: '#225b79' });
+      const color = defaultTagColor(tags.length);
+      tags.push({ id, name, description: '', color });
     }
     return id;
   });

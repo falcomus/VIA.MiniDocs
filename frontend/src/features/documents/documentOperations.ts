@@ -1,8 +1,14 @@
+import { localTranscriptId, type ImportStatus } from './importResult';
 import { applyTranscriptOperation } from './transcriptOperations';
 import type { TranscriptOperation } from './transcriptOperations';
 import { setDocumentTags } from './tagOperations';
+import { canChangeMetadata, type DocumentMetadataChange } from './documentMetadata';
+import { trashActionLimit, trashLimitMessage } from './trashPolicy';
+import { documentBatchError } from './documentBatchPolicy';
 import type { DocumentSummary } from './document.types';
 import type { Topic } from '../topics/topic.types';
+import type { TranscriptImport } from './transcriptImport';
+import { defaultTagColor, type TagDefinition } from './tags';
 export type DocumentSort = 'date-desc' | 'date-asc' | 'title';
 /** Calendar validation is shared by display and sorting, including leap-day normalization. */
 export function calendarValue(value: string | null): number | null {
@@ -29,7 +35,7 @@ export function canMoveDocuments(
   target: string,
 ) {
   return (
-    ids.length > 0 &&
+    !documentBatchError(ids.length) &&
     new Set(ids).size === ids.length &&
     ids.every((id) => documents.some((doc) => doc.id === id)) &&
     topics.some((topic) => topic.id === target)
@@ -37,14 +43,56 @@ export function canMoveDocuments(
 }
 export interface DocumentState {
   readonly documents: readonly DocumentSummary[];
+  readonly trashed?: readonly DocumentSummary[];
   readonly selected: readonly string[];
   readonly anchor: string | null;
   readonly undo: ReadonlyMap<string, string> | null;
   readonly message: string;
+  readonly pendingTranscripts?: readonly TranscriptImport[];
+  readonly pendingNotice?: string;
+  readonly demoTags?: readonly TagDefinition[];
+  readonly transcriptImportStatuses?: ReadonlyMap<
+    string,
+    { status: ImportStatus; reason?: string }
+  >;
 }
 export type DocumentAction =
-  | { type: 'import'; documents: readonly DocumentSummary[] }
+  | { type: 'demo-trash' | 'demo-restore' | 'demo-purge'; ids: readonly string[] }
+  | { type: 'demo-tag-save'; tag: TagDefinition }
+  | { type: 'demo-tag-delete'; id: string }
+  | {
+      type: 'pending-add';
+      entries: readonly TranscriptImport[];
+      tags: readonly TagDefinition[];
+    }
+  | { type: 'pending-remove'; entry: TranscriptImport }
+  | {
+      type: 'pending-assign';
+      entry: TranscriptImport;
+      documentId: string;
+      expected: DocumentSummary;
+      replace: boolean;
+      tags: readonly TagDefinition[];
+    }
+  | {
+      type: 'import';
+      documents: readonly DocumentSummary[];
+      tags: readonly TagDefinition[];
+    }
+  | {
+      type: 'import-batch';
+      documents: readonly DocumentSummary[];
+      entries: readonly TranscriptImport[];
+      archiveTargets: ReadonlyMap<TranscriptImport, string>;
+      tags: readonly TagDefinition[];
+    }
+  | {
+      type: 'workspace-reset';
+      documents: readonly DocumentSummary[];
+      tags?: readonly TagDefinition[];
+    }
   | { type: 'pdf-pages'; id: string; blob: Blob; pages: number }
+  | { type: 'metadata'; change: DocumentMetadataChange }
   | {
       type: 'transcript';
       id: string;
@@ -68,11 +116,370 @@ export type DocumentAction =
       on: boolean;
       visibleAfter: readonly string[];
     };
+
+function normalizedText(value: string): string {
+  return value.normalize('NFC').toLowerCase();
+}
+
+export function hasLocalTranscript(document: DocumentSummary): boolean {
+  const transcript = document.transcript;
+  return (
+    !!transcript?.pages.length &&
+    (transcript.edited || transcript.pages.some(({ text }) => text.length > 0))
+  );
+}
+
+function importTags(tags: readonly TagDefinition[], entry: TranscriptImport) {
+  const next = new Map(tags.map((tag) => [normalizedText(tag.name), tag]));
+  for (const raw of (entry.meta.tags ?? '').split(/[,;]/).slice(0, 100)) {
+    const name = raw.trim();
+    const key = normalizedText(name);
+    if (!name || [...name].length > 100 || next.has(key)) continue;
+    next.set(key, {
+      id: 'import-tag:' + name,
+      name,
+      description: 'Beim Transkript-Import angelegt',
+      color: defaultTagColor(next.size),
+    });
+  }
+  return [...tags, ...[...next.values()].filter((tag) => !tags.includes(tag))];
+}
+
+function transcriptFitsDocument(entry: TranscriptImport, document: DocumentSummary): boolean {
+  return (
+    entry.pages.length > 0 &&
+    entry.pages.every(
+      ({ page }) =>
+        Number.isSafeInteger(page) &&
+        page > 0 &&
+        (document.pages === null ? page === 1 : page <= document.pages),
+    )
+  );
+}
+
+/** Applies known D7 metadata without discarding local values the import cannot resolve. */
+export function applyTranscriptImport(
+  document: DocumentSummary,
+  entry: TranscriptImport,
+  tags: readonly TagDefinition[],
+): DocumentSummary {
+  const importedTagIds = tags
+    .filter((tag) =>
+      (entry.meta.tags ?? '')
+        .split(/[,;]/)
+        .some((name) => normalizedText(name.trim()) === normalizedText(tag.name)),
+    )
+    .map((tag) => tag.id);
+  const importedDate =
+    entry.meta.date && calendarValue(entry.meta.date) !== null ? entry.meta.date : null;
+  const defaultTitle = document.fileName?.replace(/\.pdf$/i, '') ?? '';
+  return {
+    ...document,
+    title:
+      entry.meta.title?.trim() && normalizedText(document.title) === normalizedText(defaultTitle)
+        ? entry.meta.title.trim()
+        : document.title,
+    date: document.date ?? importedDate,
+    tagIds: [...new Set([...(document.tagIds ?? []), ...importedTagIds])],
+    transcript: { edited: true, pages: entry.pages },
+  };
+}
+
+function autoAssignUniquePending(
+  state: DocumentState,
+  tags: readonly TagDefinition[],
+  names?: ReadonlySet<string>,
+): DocumentState {
+  const pending = state.pendingTranscripts ?? [];
+  if (!pending.length) return state;
+  const pendingNames = new Map<string, number>();
+  for (const entry of pending) {
+    const key = normalizedText(entry.fileName);
+    pendingNames.set(key, (pendingNames.get(key) ?? 0) + 1);
+  }
+  let documents = state.documents;
+  let catalogue = state.demoTags ?? tags;
+  const remaining: TranscriptImport[] = [];
+  let assigned = 0;
+  const statuses = new Map(state.transcriptImportStatuses);
+  for (const entry of pending) {
+    if (
+      (names && !names.has(normalizedText(entry.fileName))) ||
+      pendingNames.get(normalizedText(entry.fileName)) !== 1
+    ) {
+      remaining.push(entry);
+      continue;
+    }
+    const candidates = documents.filter(
+      (document) =>
+        document.fileName && normalizedText(document.fileName) === normalizedText(entry.fileName),
+    );
+    const document = candidates.length === 1 ? candidates[0] : undefined;
+    if (!document || hasLocalTranscript(document) || !transcriptFitsDocument(entry, document)) {
+      remaining.push(entry);
+      continue;
+    }
+    catalogue = state.demoTags ? importTags(catalogue, entry) : catalogue;
+    documents = documents.map((item) =>
+      item === document ? applyTranscriptImport(item, entry, catalogue) : item,
+    );
+    const id = localTranscriptId(entry);
+    if (id) statuses.set(id, { status: 'success', reason: 'Eindeutig zugeordnet.' });
+    assigned++;
+  }
+  return {
+    ...state,
+    documents,
+    demoTags: state.demoTags ? catalogue : undefined,
+    pendingTranscripts: remaining,
+    transcriptImportStatuses: statuses,
+    pendingNotice: assigned
+      ? `${assigned} Transkript${assigned === 1 ? '' : 'e'} eindeutig zugeordnet.`
+      : state.pendingNotice,
+  };
+}
+
+function transcriptStatus(
+  state: DocumentState,
+  entry: TranscriptImport,
+  status: ImportStatus,
+  reason: string,
+) {
+  const id = localTranscriptId(entry);
+  return id
+    ? new Map(state.transcriptImportStatuses).set(id, { status, reason })
+    : state.transcriptImportStatuses;
+}
+
 /** Move and its per-document undo snapshot are committed atomically against current reducer data. */
 export function documentReducer(state: DocumentState, action: DocumentAction): DocumentState {
   switch (action.type) {
+    case 'demo-trash': {
+      if (action.ids.length > trashActionLimit) return { ...state, message: trashLimitMessage };
+      const ids = new Set(action.ids);
+      const moved = state.documents.filter(({ id }) => ids.has(id));
+      if (!moved.length) return state;
+      const undo = new Map(state.undo);
+      for (const { id } of moved) undo.delete(id);
+      return {
+        ...state,
+        documents: state.documents.filter(({ id }) => !ids.has(id)),
+        trashed: [...(state.trashed ?? []), ...moved],
+        selected: state.selected.filter((id) => !ids.has(id)),
+        anchor: state.anchor && !ids.has(state.anchor) ? state.anchor : null,
+        undo: undo.size ? undo : null,
+        message:
+          moved.length === 1
+            ? '1 Dokument im Papierkorb.'
+            : `${moved.length} Dokumente im Papierkorb.`,
+      };
+    }
+    case 'demo-restore':
+    case 'demo-purge': {
+      const trashed = state.trashed ?? [];
+      const ids = new Set(action.ids);
+      const affected = trashed.filter(({ id }) => ids.has(id));
+      if (action.ids.length > trashActionLimit) return { ...state, message: trashLimitMessage };
+      if (!affected.length) return state;
+      return {
+        ...state,
+        documents:
+          action.type === 'demo-restore' ? [...state.documents, ...affected] : state.documents,
+        trashed: trashed.filter(({ id }) => !ids.has(id)),
+      };
+    }
+    case 'import-batch': {
+      // Resolve archive-local pairs before any inventory-wide matching of older pending entries.
+      // Only IDs created by this batch are eligible, and never overwrite an existing transcript.
+      const reservedNames = new Set(
+        [...action.archiveTargets.keys()].map((entry) => normalizedText(entry.fileName)),
+      );
+      const targetCounts = new Map<string, number>();
+      for (const id of action.archiveTargets.values())
+        targetCounts.set(id, (targetCounts.get(id) ?? 0) + 1);
+      const fresh = new Map(action.documents.map((doc) => [doc.id, doc]));
+      const remaining: TranscriptImport[] = [];
+      const statuses = new Map(state.transcriptImportStatuses);
+      let assigned = 0;
+      let catalogue = state.demoTags ?? action.tags;
+      for (const entry of action.entries) {
+        const id = action.archiveTargets.get(entry);
+        const target = id ? fresh.get(id) : undefined;
+        if (
+          target &&
+          targetCounts.get(target.id) === 1 &&
+          !state.documents.some((doc) => doc.id === target.id) &&
+          target.fileName &&
+          normalizedText(target.fileName) === normalizedText(entry.fileName) &&
+          !hasLocalTranscript(target) &&
+          transcriptFitsDocument(entry, target)
+        ) {
+          catalogue = state.demoTags ? importTags(catalogue, entry) : catalogue;
+          fresh.set(target.id, applyTranscriptImport(target, entry, catalogue));
+          const transcriptId = localTranscriptId(entry);
+          if (transcriptId)
+            statuses.set(transcriptId, {
+              status: 'success',
+              reason: 'PDF und Transkript aus demselben ZIP eindeutig zugeordnet.',
+            });
+          assigned++;
+        } else {
+          remaining.push(entry);
+          if (id) {
+            const transcriptId = localTranscriptId(entry);
+            if (transcriptId)
+              statuses.set(transcriptId, {
+                status: 'pending',
+                reason:
+                  'Archivzuordnung nicht sicher möglich. Bitte PDF und Transkriptseiten prüfen.',
+              });
+          }
+        }
+      }
+      const imported = autoAssignUniquePending(
+        {
+          ...state,
+          demoTags: state.demoTags ? catalogue : undefined,
+          documents: [...state.documents, ...fresh.values()],
+          transcriptImportStatuses: statuses,
+          pendingNotice: assigned
+            ? `${assigned} Transkript${assigned === 1 ? '' : 'e'} aus demselben ZIP zugeordnet.`
+            : action.entries.length
+              ? ''
+              : state.pendingNotice,
+        },
+        action.tags,
+        new Set(
+          action.documents.flatMap(({ fileName }) =>
+            fileName && !reservedNames.has(normalizedText(fileName))
+              ? [normalizedText(fileName)]
+              : [],
+          ),
+        ),
+      );
+      if (!remaining.length) return imported;
+      return autoAssignUniquePending(
+        {
+          ...imported,
+          pendingTranscripts: [...(imported.pendingTranscripts ?? []), ...remaining],
+        },
+        action.tags,
+        new Set(
+          remaining.flatMap(({ fileName }) =>
+            !reservedNames.has(normalizedText(fileName)) ? [normalizedText(fileName)] : [],
+          ),
+        ),
+      );
+    }
+    case 'pending-add': {
+      const current = state.pendingTranscripts ?? [];
+      const entries = action.entries.filter((entry) => !current.includes(entry));
+      if (!entries.length) return state;
+      const next = autoAssignUniquePending(
+        { ...state, pendingTranscripts: [...current, ...entries], pendingNotice: '' },
+        action.tags,
+        new Set(entries.map(({ fileName }) => normalizedText(fileName))),
+      );
+      return next;
+    }
+    case 'pending-remove': {
+      const pending = state.pendingTranscripts ?? [];
+      const index = pending.indexOf(action.entry);
+      if (index < 0) return state;
+      return {
+        ...state,
+        pendingTranscripts: pending.filter((_, itemIndex) => itemIndex !== index),
+        pendingNotice: 'Import verworfen.',
+        transcriptImportStatuses: transcriptStatus(
+          state,
+          action.entry,
+          'skipped',
+          'Import verworfen.',
+        ),
+      };
+    }
+    case 'pending-assign': {
+      const pending = state.pendingTranscripts ?? [];
+      const index = pending.indexOf(action.entry);
+      const doc = state.documents.find((item) => item.id === action.documentId);
+      if (index < 0)
+        return {
+          ...state,
+          pendingNotice: 'Der Import ist nicht mehr vorgemerkt. Bitte prüfe den Importeingang.',
+        };
+      if (!doc || doc !== action.expected)
+        return {
+          ...state,
+          pendingNotice: 'Das Dokument wurde inzwischen geändert. Der Import bleibt vorgemerkt.',
+        };
+      if (hasLocalTranscript(doc) && !action.replace)
+        return {
+          ...state,
+          pendingNotice:
+            'Es ist bereits ein Transkript vorhanden. Bestätige das Ersetzen; der Import bleibt vorgemerkt.',
+        };
+      if (!transcriptFitsDocument(action.entry, doc))
+        return {
+          ...state,
+          pendingNotice:
+            'Das Transkript enthält Seiten außerhalb des Dokuments. Der Import bleibt vorgemerkt.',
+        };
+      const catalogue = state.demoTags ? importTags(state.demoTags, action.entry) : action.tags;
+      return {
+        ...state,
+        demoTags: state.demoTags ? catalogue : undefined,
+        documents: state.documents.map((item) =>
+          item === doc ? applyTranscriptImport(item, action.entry, catalogue) : item,
+        ),
+        pendingTranscripts: pending.filter((_, i) => i !== index),
+        pendingNotice: 'Transkript zugeordnet.',
+        transcriptImportStatuses: transcriptStatus(
+          state,
+          action.entry,
+          'success',
+          'Manuell zugeordnet.',
+        ),
+      };
+    }
     case 'import':
-      return { ...state, documents: [...state.documents, ...action.documents] };
+      return autoAssignUniquePending(
+        { ...state, documents: [...state.documents, ...action.documents] },
+        action.tags,
+        new Set(
+          action.documents.flatMap(({ fileName }) => (fileName ? [normalizedText(fileName)] : [])),
+        ),
+      );
+    case 'workspace-reset':
+      return {
+        ...state,
+        documents: action.documents,
+        trashed: [],
+        demoTags: action.tags,
+        pendingTranscripts: [],
+        transcriptImportStatuses: undefined,
+        pendingNotice: '',
+        selected: [],
+        anchor: null,
+        undo: null,
+        message: '',
+      };
+    case 'demo-tag-save':
+      return {
+        ...state,
+        demoTags: state.demoTags?.some(({ id }) => id === action.tag.id)
+          ? state.demoTags.map((tag) => (tag.id === action.tag.id ? action.tag : tag))
+          : [...(state.demoTags ?? []), action.tag],
+      };
+    case 'demo-tag-delete':
+      return {
+        ...state,
+        demoTags: state.demoTags?.filter(({ id }) => id !== action.id),
+        trashed: state.trashed?.map((doc) =>
+          doc.tagIds?.includes(action.id)
+            ? { ...doc, tagIds: doc.tagIds.filter((id) => id !== action.id) }
+            : doc,
+        ),
+      };
     case 'pdf-pages': {
       if (!Number.isSafeInteger(action.pages) || action.pages < 1) return state;
       const doc = state.documents.find((item) => item.id === action.id);
@@ -112,6 +519,18 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
         anchor: action.range && anchor ? anchor : action.id,
       };
     }
+    case 'metadata': {
+      const current = state.documents.find((doc) => doc.id === action.change.id);
+      if (!current || !canChangeMetadata(current, action.change)) return state;
+      return {
+        ...state,
+        documents: state.documents.map((doc) =>
+          doc.id === current.id
+            ? { ...doc, title: action.change.fields.title.trim(), date: action.change.fields.date }
+            : doc,
+        ),
+      };
+    }
     case 'update':
       return {
         ...state,
@@ -149,6 +568,8 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
       };
     }
     case 'move': {
+      const problem = documentBatchError(action.ids.length);
+      if (problem) return { ...state, message: problem };
       if (!canMoveDocuments(state.documents, action.topics, action.ids, action.target))
         return { ...state, message: 'Dokumente können nicht dorthin verschoben werden.' };
       const ids = new Set(action.ids);
@@ -176,6 +597,8 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
     }
     case 'undo': {
       if (!state.undo) return state;
+      const problem = documentBatchError(state.undo.size);
+      if (problem) return { ...state, message: problem };
       // If a former topic was removed, preserve the documents in the system inbox.
       return {
         ...state,

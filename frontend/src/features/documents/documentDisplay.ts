@@ -1,10 +1,10 @@
 import type { DocumentSummary } from './document.types';
 
-/** Preserve the filename in the model while avoiding duplicate visible PDF labels. */
+/** A PDF filename equal to the displayed title adds no information outside search. */
 export function hasRedundantPdfFilename(document: DocumentSummary): boolean {
   return (
-    document.source?.kind === 'pdf' &&
     !!document.fileName &&
+    /\.pdf$/i.test(document.fileName) &&
     document.fileName.replace(/\.pdf$/i, '') === document.title
   );
 }

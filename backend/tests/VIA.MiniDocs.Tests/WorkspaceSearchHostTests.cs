@@ -63,6 +63,7 @@ public sealed partial class SessionHostTests
     var search = await SearchPage(actor, "q=" + Uri.EscapeDataString("ÄRGER bär"));
     var result = Assert.Single(search.Items);
     Assert.Equal(one, SearchId(result));
+    Assert.Equal("edited", result.GetProperty("document").GetProperty("transcriptStatus").GetString());
     Assert.Equal(15, result.GetProperty("score").GetInt64());
     Assert.Equal(new[] { "arger", "bar" }, result.GetProperty("terms").EnumerateArray().Select(t => t.GetString()));
     Assert.Equal(2, result.GetProperty("hit").GetProperty("page").GetInt32());
@@ -80,6 +81,8 @@ public sealed partial class SessionHostTests
     Assert.Equal(new[] { one, two }.Order(), title.Select(SearchId));
     Assert.All(title, item =>
     {
+      Assert.Equal(SearchId(item) == one ? "edited" : "missing",
+        item.GetProperty("document").GetProperty("transcriptStatus").GetString());
       Assert.Equal(10, item.GetProperty("score").GetInt64());
       Assert.Equal(JsonValueKind.Null, item.GetProperty("hit").ValueKind);
     });

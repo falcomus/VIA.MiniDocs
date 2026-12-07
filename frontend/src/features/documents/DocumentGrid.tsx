@@ -14,6 +14,7 @@ export function DocumentGrid({
   tags = demoTags,
   onTags,
   onOpen,
+  onDownload,
   topics = [],
   folders,
   folderCounts,
@@ -79,48 +80,51 @@ export function DocumentGrid({
             <DocumentActions
               document={document}
               onTags={onTags ? () => onTags(document.id) : undefined}
+              onDownload={onDownload ? () => onDownload(document.id) : undefined}
               onOpenTab={onOpen ? () => onOpen(document.id, true) : undefined}
             />
           </div>
           <div className={`${styles.thumb} ${styles.documentThumb}`}>
             <DemoPreview document={document} />
           </div>
-          <div className={styles.meta}>
+          <div className={`${styles.meta} ${styles.documentMeta}`}>
             <div className={styles.title} title={document.title}>
               <Highlight
                 text={document.title}
                 terms={workspace?.results.get(document.id)?.terms ?? []}
               />
             </div>
+            <div className={styles.sub} title={document.fileName}>
+              <span>{formatDocumentDate(document.date)}</span>
+              <span aria-hidden="true">·</span>
+              <span>{document.pages === null ? 'Seitenzahl unbekannt' : `${document.pages} S.`}</span>
+              <span aria-hidden="true">·</span>
+              <span>{document.kind}</span>
+            </div>
             <div className={styles.sub}>
-              {formatDocumentDate(document.date)} ·{' '}
-              {document.pages === null ? 'Seitenzahl unbekannt' : `${document.pages} S.`}{' '}
               <TranscriptStatus document={document} />
               {workspace?.results.get(document.id)?.hit && (
                 <span>Treffer S. {workspace.results.get(document.id)?.hit?.page}</span>
               )}
             </div>
-            <div className={styles.sub}>
-              {document.kind}
-              {(!hasRedundantPdfFilename(document) || workspace?.searchActive) && (
-                <>
-                  {' '}
-                  ·{' '}
-                  <Highlight
-                    text={document.fileName ?? '—'}
-                    terms={workspace?.results.get(document.id)?.terms ?? []}
-                  />
-                </>
-              )}
-            </div>
+            {document.fileName && (!hasRedundantPdfFilename(document) || workspace?.searchActive) && (
+              <div className={styles.detail}>
+                <Highlight
+                  text={document.fileName}
+                  terms={workspace?.results.get(document.id)?.terms ?? []}
+                />
+              </div>
+            )}
             {workspace?.searchActive && (
-              <div className={styles.sub}>
+              <div className={styles.detail}>
                 {topicPath(topics, document.topicId)
                   .map((topic) => topic.name)
                   .join(' / ')}
               </div>
             )}
-            <TagChips ids={document.tagIds} tags={tags} />
+            <div className={styles.tags}>
+              <TagChips ids={document.tagIds} tags={tags} />
+            </div>
           </div>
         </li>
       ))}

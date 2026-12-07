@@ -17,6 +17,7 @@ function item(id: string, title: string, etag: string): components['schemas']['D
       pageCount: 3,
       availability: 'missing',
       deletedAt: null,
+      transcriptStatus: 'missing',
     },
     etag,
   };

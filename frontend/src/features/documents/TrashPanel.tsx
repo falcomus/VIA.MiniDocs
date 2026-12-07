@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { TrashView, type TrashRow } from './TrashView';
+import { trashActionLimit, trashLimitMessage } from './trashPolicy';
 import type { components } from '../../../../backend/contracts/fixture.generated';
 import { ApiError, errorMessage } from '../auth/api';
 import type { ApiClient } from '../auth/api';
 import { forgetDelete, pendingDeletes, rememberDelete } from './trashRecovery';
-import styles from './TrashPanel.module.css';
 
 type Item = components['schemas']['DocumentItem'];
 type Operation = components['schemas']['LocalFileOperation'];
@@ -17,6 +17,7 @@ export function TrashPanel({
   scope,
   onClose,
   onChanged,
+  onCountChange,
   onSessionChanged,
   onConfirmChange,
   onBusyChange,
@@ -25,6 +26,7 @@ export function TrashPanel({
   readonly scope: string;
   readonly onClose: () => void;
   readonly onChanged: () => Promise<void>;
+  readonly onCountChange?: (count: number | null) => void;
   readonly onSessionChanged: () => void;
   readonly onConfirmChange: (open: boolean) => void;
   readonly onBusyChange?: (busy: boolean) => void;
@@ -36,12 +38,10 @@ export function TrashPanel({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [confirm, setConfirm] = useState(false);
   const lock = useRef(false);
   const lifetime = useRef<AbortController | null>(null);
-  const dialog = useRef<HTMLDivElement>(null);
-  const confirmButton = useRef<HTMLButtonElement>(null);
-  const confirmationWasOpen = useRef(false);
   const loadRevision = useRef(0);
   const eligible = selected.filter((id) => {
     const row = items?.find((item) => item.document.id === id);
@@ -56,11 +56,16 @@ export function TrashPanel({
 
   const load = useCallback(
     async (signal: AbortSignal) => {
+      if (signal.aborted || api.sessionSignal.aborted) return;
       const revision = ++loadRevision.current;
+      onCountChange?.(null);
+      setLoading(true);
+      setError('');
       try {
         const local = pendingDeletes(scope);
         const rows: Item[] = [];
         const seen = new Set<string>();
+        const documentIds = new Set<string>();
         let cursor: string | null = null;
         do {
           const path: string =
@@ -72,7 +77,11 @@ export function TrashPanel({
             undefined,
             signal,
           );
-          rows.push(...data.items);
+          for (const row of data.items) {
+            if (documentIds.has(row.document.id)) throw new Error('Ungültige Seitenfolge.');
+            documentIds.add(row.document.id);
+            rows.push(row);
+          }
           cursor = data.nextCursor;
           if (cursor && seen.has(cursor)) throw new Error('Ungültige Seitenfolge.');
           if (cursor) seen.add(cursor);
@@ -103,6 +112,7 @@ export function TrashPanel({
         if (revision !== loadRevision.current) return;
         setMarkers(local);
         setItems(rows);
+        onCountChange?.(rows.length);
         setStates(discovered);
         setSelected((previous) =>
           previous.filter(
@@ -116,11 +126,15 @@ export function TrashPanel({
         if (!signal.aborted && revision === loadRevision.current) {
           if (failure instanceof ApiError && (failure.status === 401 || failure.status === 403))
             onSessionChanged();
+          // A failed refresh must not leave the previous list authorized for writes.
+          setItems(null);
           setError(errorMessage(failure));
         }
+      } finally {
+        if (!signal.aborted && revision === loadRevision.current) setLoading(false);
       }
     },
-    [api, scope, onSessionChanged],
+    [api, scope, onSessionChanged, onCountChange],
   );
 
   useEffect(() => {
@@ -134,22 +148,17 @@ export function TrashPanel({
     };
   }, [api, load]);
 
-  useEffect(() => {
-    if (confirm) dialog.current?.focus();
-    else if (confirmationWasOpen.current) confirmButton.current?.focus();
-    confirmationWasOpen.current = confirm;
-  }, [confirm]);
-
   async function act(action: 'restore' | 'purge' | 'status') {
     const current = lifetime.current;
-    if (!current || lock.current || selected.length === 0) return;
-    if (selected.length > 100) {
-      setError('Bitte höchstens 100 Dokumente auswählen.');
+    if (!current || lock.current || loading || !items || selected.length === 0) return;
+    if (selected.length > trashActionLimit) {
+      setError(trashLimitMessage);
       return;
     }
     lock.current = true;
     onBusyChange?.(true);
     setBusy(true);
+    if (action !== 'status') onCountChange?.(null);
     setError('');
     setNotice('');
     const session = api.sessionSignal;
@@ -267,213 +276,58 @@ export function TrashPanel({
     }
   }
 
+  const rows: TrashRow[] | null = items && [
+    ...items.map(({ document }) => {
+      const pending = markers.some((marker) => marker.documentId === document.id);
+      const state = states[document.id];
+      return {
+        id: document.id,
+        title: document.title,
+        status:
+          pending || document.availability === 'delete_pending'
+            ? state === 'delete_in_flight'
+              ? 'Löschung läuft'
+              : state === 'failed'
+                ? 'Löschung fehlgeschlagen; Status prüfen'
+                : 'Löschung ungeklärt'
+            : undefined,
+      };
+    }),
+    ...markers
+      .filter((entry) => !items.some((item) => item.document.id === entry.documentId))
+      .map(({ documentId }) => ({
+        id: documentId,
+        title: 'Löschvorgang ' + documentId + ': Status ungeklärt',
+        recoveryOnly: true,
+      })),
+  ];
   return (
-    <section aria-label="Papierkorb" className={styles.panel}>
-      <header className={styles.header}>
-        <h1>Papierkorb</h1>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            if (!lock.current) onClose();
-          }}
-        >
-          Zurück zu Dokumenten
-        </button>
-      </header>
-      <p>Dokumente bleiben bis zur ausdrücklichen endgültigen Löschung erhalten.</p>
-      {error && (
-        <p role="alert">
-          {error}{' '}
-          <button
-            type="button"
-            onClick={() => {
-              const s = lifetime.current?.signal;
-              if (s) void load(s);
-            }}
-          >
-            Neu laden
-          </button>
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
-      {selected.length > 100 && <p role="alert">Bitte höchstens 100 Dokumente auswählen.</p>}
-      {selected.length > 0 && selected.length <= 100 && eligible.length !== selected.length && (
-        <p role="status">
-          {eligible.length} von {selected.length} ausgewählten Dokumenten können wiederhergestellt
-          oder endgültig gelöscht werden.
-        </p>
-      )}
-      {!items ? (
-        <p role="status">Papierkorb wird geladen …</p>
-      ) : items.length === 0 && markers.length === 0 ? (
-        <p role="status">Der Papierkorb ist leer.</p>
-      ) : (
-        <>
-          <div className={styles.actions}>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                setSelected([
-                  ...new Set([
-                    ...items.map((item) => item.document.id),
-                    ...markers.map((entry) => entry.documentId),
-                  ]),
-                ])
-              }
-            >
-              Alle auswählen
-            </button>
-            <button
-              type="button"
-              disabled={busy || selected.length > 100 || eligible.length === 0}
-              onClick={() => void act('restore')}
-            >
-              Wiederherstellen
-            </button>
-            <button
-              type="button"
-              disabled={busy || selected.length > 100 || !selected.length}
-              onClick={() => void act('status')}
-            >
-              Löschstatus prüfen
-            </button>
-            <button
-              ref={confirmButton}
-              type="button"
-              disabled={busy || selected.length > 100 || eligible.length === 0}
-              onClick={() => {
-                if (lock.current || selected.length > 100 || eligible.length === 0) return;
-                setConfirm(true);
-                onConfirmChange(true);
-              }}
-            >
-              Endgültig löschen
-            </button>
-          </div>
-          <ul className={styles.list}>
-            {items.map(({ document }) => {
-              const pending = markers.some((marker) => marker.documentId === document.id);
-              const state = states[document.id];
-              return (
-                <li key={document.id}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(document.id)}
-                      disabled={busy}
-                      onChange={(event) =>
-                        setSelected((previous) =>
-                          event.target.checked
-                            ? [...previous, document.id]
-                            : previous.filter((id) => id !== document.id),
-                        )
-                      }
-                    />{' '}
-                    {document.title}
-                  </label>
-                  {(pending || document.availability === 'delete_pending') && (
-                    <span role="status">
-                      {' '}
-                      {state === 'delete_in_flight'
-                        ? 'Löschung läuft'
-                        : state === 'failed'
-                          ? 'Löschung fehlgeschlagen; Status prüfen'
-                          : 'Löschung ungeklärt'}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-            {markers
-              .filter((entry) => !items.some((item) => item.document.id === entry.documentId))
-              .map((entry) => (
-                <li key={entry.documentId}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(entry.documentId)}
-                      disabled={busy}
-                      onChange={(event) =>
-                        setSelected((previous) =>
-                          event.target.checked
-                            ? [...previous, entry.documentId]
-                            : previous.filter((id) => id !== entry.documentId),
-                        )
-                      }
-                    />
-                    Löschvorgang {entry.documentId}: Status ungeklärt
-                  </label>
-                </li>
-              ))}
-          </ul>
-        </>
-      )}
-      {confirm &&
-        createPortal(
-          <div className={styles.backdrop}>
-            <div
-              className={styles.dialog}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="purge-title"
-              tabIndex={-1}
-              ref={dialog}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape' && !busy) {
-                  setConfirm(false);
-                  onConfirmChange(false);
-                }
-                if (event.key === 'Tab') {
-                  const buttons = Array.from(
-                    event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                      'button:not(:disabled)',
-                    ),
-                  );
-                  if (
-                    buttons.length &&
-                    event.shiftKey &&
-                    (document.activeElement === buttons[0] ||
-                      document.activeElement === dialog.current)
-                  ) {
-                    event.preventDefault();
-                    buttons.at(-1)?.focus();
-                  } else if (
-                    buttons.length &&
-                    !event.shiftKey &&
-                    document.activeElement === buttons.at(-1)
-                  ) {
-                    event.preventDefault();
-                    buttons[0].focus();
-                  }
-                }
-              }}
-            >
-              <h2 id="purge-title">Endgültig löschen?</h2>
-              <p>
-                Diese Aktion ist unwiderruflich. {eligible.length} Dokumente werden einzeln
-                gelöscht.
-              </p>
-              <div className={styles.actions}>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setConfirm(false);
-                    onConfirmChange(false);
-                  }}
-                >
-                  Abbrechen
-                </button>
-                <button type="button" disabled={busy} onClick={() => void act('purge')}>
-                  Endgültig löschen
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
-    </section>
+    <TrashView
+      rows={rows}
+      selected={selected}
+      eligibleCount={eligible.length}
+      busy={busy}
+      loading={loading}
+      confirm={confirm}
+      error={error}
+      notice={notice}
+      onSelect={setSelected}
+      onConfirm={(open) => {
+        if (lock.current) return;
+        setConfirm(open);
+        onConfirmChange(open);
+      }}
+      onClose={() => {
+        if (!lock.current) onClose();
+      }}
+      onRestore={() => void act('restore')}
+      onStatus={() => void act('status')}
+      onPurge={() => void act('purge')}
+      onReload={() => {
+        const signal = lifetime.current?.signal;
+        if (signal && !lock.current && !loading)
+          void load(AbortSignal.any([signal, api.sessionSignal]));
+      }}
+    />
   );
 }

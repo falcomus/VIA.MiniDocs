@@ -112,7 +112,9 @@ it('schützt den Systemknoten und schließt Menü und Dialog mit Escape', async 
   render(<App />);
   const system = screen.getByRole('button', { name: 'Nicht zugeordnet' });
   await user.pointer({ target: system, keys: '[MouseRight]' });
-  expect(screen.getByRole('menuitem', { name: 'Alle Dokumente als ZIP' })).toBeDisabled();
+  expect(
+    screen.getByRole('menuitem', { name: 'Alle Dokumente als ZIP (inkl. Unterthemen)' }),
+  ).toBeEnabled();
   expect(screen.queryByRole('menuitem', { name: 'Löschen' })).not.toBeInTheDocument();
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('menu')).not.toBeInTheDocument();
@@ -132,7 +134,13 @@ it('verschiebt ein Thema vollständig per Tastatur und filtert ungültige Ziele'
   alpha.focus();
   await user.keyboard('{Shift>}{F10}{/Shift}');
   expect(screen.getByRole('menuitem', { name: 'Neues Unterthema' })).toHaveFocus();
-  await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+  await user.keyboard('{ArrowDown}{ArrowDown}');
+  expect(
+    screen.getByRole('menuitem', { name: 'Alle Dokumente als ZIP (inkl. Unterthemen)' }),
+  ).toHaveFocus();
+  await user.keyboard('{ArrowDown}');
+  expect(screen.getByRole('menuitem', { name: 'Verschieben…' })).toHaveFocus();
+  await user.keyboard('{Enter}');
   const target = screen.getByRole('combobox', { name: 'Zielthema' });
   expect(target).toHaveFocus();
   expect(
@@ -197,9 +205,15 @@ it('bietet im Systemknoten ein fokussierbares Schließen und keine Änderungsakt
   const system = screen.getByRole('button', { name: 'Nicht zugeordnet' });
   system.focus();
   await user.keyboard('{Shift>}{F10}{/Shift}');
-  expect(screen.getByRole('menuitem', { name: 'Menü schließen' })).toHaveFocus();
+  expect(
+    screen.getByRole('menuitem', { name: 'Alle Dokumente als ZIP (inkl. Unterthemen)' }),
+  ).toHaveFocus();
   expect(screen.queryByRole('menuitem', { name: 'Verschieben…' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: 'Löschen' })).not.toBeInTheDocument();
+  await user.keyboard('{ArrowDown}');
+  expect(screen.getByRole('menuitem', { name: 'Menü schließen' })).toHaveFocus();
   await user.keyboard('{Enter}');
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   expect(system).toHaveFocus();
 });
 

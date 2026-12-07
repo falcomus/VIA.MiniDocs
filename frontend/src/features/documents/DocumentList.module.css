@@ -1,7 +1,7 @@
 .tableWrap {
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--panel);
 }
 .table {
@@ -15,16 +15,16 @@
   white-space: nowrap;
   position: sticky;
   top: 0;
-  padding: 8px 10px;
-  color: var(--muted);
+  padding: 6px 8px;
+  color: var(--text);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   background: var(--surface-header);
   border-bottom: 1px solid var(--line);
 }
 .table td {
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--line2);
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
   vertical-align: middle;
 }
 .table tr:last-child td {
@@ -37,23 +37,40 @@
   display: block;
   overflow-wrap: anywhere;
   font-weight: 600;
+  font-size: 14px;
+  line-height: 1.4;
 }
 .kind,
 .secondary {
-  color: var(--muted);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 .kind {
   display: block;
+  margin-top: 3px;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
 .mini {
   width: 30px;
   height: 42px;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  background: var(--preview-surface);
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: 4px;
+}
+.mini > svg[role="img"] {
+  width: 100%;
+  height: 100%;
+}
+.mini > svg:not([role="img"]) {
+  width: 28px;
+  height: 28px;
+  color: var(--icon-muted);
 }
 .folder {
   border: 0;
@@ -64,22 +81,26 @@
   cursor: pointer;
 }
 .table th:first-child {
-  width: 34px;
+  width: 38px;
 }
 .table th:nth-child(2) {
-  width: 44px;
+  width: 48px;
+}
+.table th:nth-child(3) {
+  width: 32%;
 }
 .table th:nth-child(4) {
   width: 110px;
 }
 .table th:nth-child(5) {
-  width: 64px;
+  width: 72px;
 }
 .table th:nth-child(7) {
-  width: 90px;
+  width: 126px;
 }
 .table th:last-child {
-  width: 96px;
+  width: 108px;
+  text-align: right;
 }
 
 .secondary {
@@ -87,19 +108,20 @@
   white-space: nowrap;
 }
 
-.table .selected td {
+.table tbody tr.selected td {
   background: var(--sel);
 }
 .table .selected td:first-child {
-  box-shadow: inset 3px 0 var(--selected-indicator);
+  box-shadow: inset 4px 0 var(--selected-indicator);
 }
 .table .drop td {
   background: var(--accent-weak);
   box-shadow: inset 0 0 0 1px var(--accent-2);
 }
 .table input {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
+  cursor: pointer;
   margin: 0;
   accent-color: var(--accent);
 }
@@ -113,9 +135,25 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  padding: 0;
+  min-height: 28px;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border-radius: 4px;
   cursor: pointer;
 }
 .sort:hover:not(:disabled) {
   color: var(--text);
+  background: var(--accent-weak);
+}
+.sort:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.sort[disabled] {
+  cursor: default;
+}
+.table th[aria-sort] .sort {
+  color: var(--accent-icon);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
