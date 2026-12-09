@@ -221,6 +221,10 @@ export function useDocumentWorkspace(
       }),
     update: (update: (documents: readonly DocumentSummary[]) => readonly DocumentSummary[]) =>
       dispatch({ type: 'update', update }),
+    moveBlockReason: () =>
+      sessionScope.aborted
+        ? 'Die Workspace-Sitzung ist nicht mehr aktiv.'
+        : (persistent?.moveBlockReason() ?? ''),
     move: (ids: readonly string[], target: string, versions?: ReadonlyMap<string, string>) => {
       const problem = documentBatchError(ids.length);
       if (problem) {

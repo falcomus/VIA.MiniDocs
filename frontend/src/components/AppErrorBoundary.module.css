@@ -1,0 +1,34 @@
+.page {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 16px;
+  overflow: auto;
+}
+
+.panel {
+  width: min(100%, 520px);
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+}
+
+.panel h1 {
+  margin: 0 0 16px;
+  font-size: 20px;
+}
+
+.reload {
+  padding: 8px 14px;
+  border: 1px solid var(--selection-edge);
+  border-radius: var(--r);
+  background: var(--selection-strong);
+  color: var(--selection-on-strong);
+  cursor: pointer;
+}
+
+.reload:hover {
+  background: var(--accent-hover);
+}

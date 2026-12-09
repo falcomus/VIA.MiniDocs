@@ -231,7 +231,7 @@ if (app.Environment.IsProduction()) app.UseHsts();
 if (app.Environment.IsProduction() && app.Environment.WebRootFileProvider.GetFileInfo("index.html").Exists)
 {
     app.UseWhen(context => context.Request.Path == "/" || context.Request.Path == "/index.html" ||
-        context.Request.Path.StartsWithSegments("/assets"), frontend =>
+        context.Request.Path == "/build-info.json" || context.Request.Path.StartsWithSegments("/assets"), frontend =>
     {
         frontend.UseDefaultFiles();
         var contentTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();

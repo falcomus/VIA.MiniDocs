@@ -20,7 +20,7 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: 'Lenkungskreis' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Lenkungskreis' })).toBeInTheDocument();
     expect(
-      screen.getByText('Lenkungskreis – Planungsstand', { selector: 'strong' }),
+      screen.getByText('Lenkungskreis – Planungsstand', { selector: 'strong span' }),
     ).toBeInTheDocument();
     expect(screen.queryByText('Besprechungsnotizen – Eingang')).not.toBeInTheDocument();
   });
@@ -59,7 +59,7 @@ it('legt ein Unterthema an und zeigt die leere Dokumentliste', async () => {
     }),
   );
   expect(
-    screen.getByText('Notizen zur Zusammenarbeit', { selector: 'strong' }),
+    screen.getByText('Notizen zur Zusammenarbeit', { selector: 'strong span' }),
   ).toBeInTheDocument();
 });
 
@@ -99,11 +99,11 @@ it('verhindert das Löschen eines Teilbaums und erhält seine Dokumente', async 
     }),
   ).toBeInTheDocument();
   expect(
-    screen.getByText('Lenkungskreis – Planungsstand', { selector: 'strong' }),
+    screen.getByText('Lenkungskreis – Planungsstand', { selector: 'strong span' }),
   ).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Projektplanung' }));
   expect(
-    screen.getByText('Projektrahmen – Diskussion', { selector: 'strong' }),
+    screen.getByText('Projektrahmen – Diskussion', { selector: 'strong span' }),
   ).toBeInTheDocument();
 });
 

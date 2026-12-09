@@ -74,6 +74,13 @@ export function useDocumentDrag(
         transfer.effectAllowed = 'none';
         return false;
       }
+      const blocked = workspace.moveBlockReason();
+      if (blocked) {
+        clear();
+        workspace.setMessage(blocked);
+        transfer.effectAllowed = 'none';
+        return false;
+      }
       if (!workspace.selected.includes(id)) workspace.select(id, {});
       session.current = ids;
       versions.current = new Map(
@@ -94,8 +101,10 @@ export function useDocumentDrag(
       setTrashTarget(false);
       const valid =
         !!session.current && canMoveDocuments(workspace.documents, topics, session.current, id);
-      setTarget(valid ? id : null);
-      return valid;
+      const blocked = valid ? workspace.moveBlockReason() : '';
+      if (blocked && workspace.message !== blocked) workspace.setMessage(blocked);
+      setTarget(valid && !blocked ? id : null);
+      return valid && !blocked;
     },
     overTrash(transfer: DataTransfer, enabled: boolean) {
       const valid = canDropTrash(transfer, enabled);
@@ -149,14 +158,28 @@ export function useDocumentDrag(
         workspace.setMessage('Dokumente können nicht dorthin verschoben werden.');
         return false;
       }
+      // Hover feedback is not an authorization: a write may have started since dragover.
+      const blocked = workspace.moveBlockReason();
+      if (blocked) {
+        workspace.setMessage(blocked);
+        return false;
+      }
       const changed = workspace.documents.some(
         (document) => ids.includes(document.id) && document.topicId !== id,
       );
       const revision = navigationRevision?.current;
+      if (changed) workspace.setMessage('');
       const result = workspace.move(ids, id, versions.current);
       if (result)
         void result.then((moved) => {
-          if (moved && changed && revision === navigationRevision?.current) onMoved(id);
+          // A committed write with a failed reload must not navigate using a stale snapshot.
+          if (
+            moved &&
+            changed &&
+            revision === navigationRevision?.current &&
+            !workspace.moveBlockReason()
+          )
+            onMoved(id);
         });
       else if (changed) onMoved(id);
       return changed;

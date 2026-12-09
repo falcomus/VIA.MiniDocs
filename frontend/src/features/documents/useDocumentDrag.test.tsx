@@ -30,6 +30,7 @@ function setup(count = 2, selected = true, persistent = true) {
     selected: selected ? docs.map((d) => d.id) : [],
     select: vi.fn(),
     setMessage: vi.fn(),
+    moveBlockReason: () => '',
     move: vi.fn(),
   } as unknown as DocumentWorkspace;
   const hook = renderHook(() =>

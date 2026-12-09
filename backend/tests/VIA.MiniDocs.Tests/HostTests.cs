@@ -73,6 +73,30 @@ public class HostTests
     }
 
     [Fact]
+    public async Task ProductionServesPublicBuildInfoWithoutExposingOtherFiles()
+    {
+        using var keys = new SessionKeyRingFixture();
+        var webRoot = keys.Root.CreateSubdirectory("wwwroot");
+        const string info = """{"version":"0.0.1","buildId":"test-build","kind":"build"}""";
+        File.WriteAllText(Path.Combine(webRoot.FullName, "index.html"), "<!doctype html><title>MiniDocs</title>");
+        File.WriteAllText(Path.Combine(webRoot.FullName, "build-info.json"), info);
+        File.WriteAllText(Path.Combine(webRoot.FullName, "private.json"), "{}");
+        File.WriteAllText(Path.Combine(webRoot.FullName, "build-info.json.bak"), "{}");
+        using var host = Host("Production", keys).WithWebHostBuilder(builder => builder.UseWebRoot(webRoot.FullName));
+        using var client = host.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        using var response = await client.GetAsync("/build-info.json");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        Assert.True(response.Headers.CacheControl?.NoStore == true);
+        Assert.Equal(info, await response.Content.ReadAsStringAsync());
+        foreach (var path in new[] { "/private.json", "/build-info.json.bak", "/build-info.json/extra" })
+        {
+            using var unknown = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        }
+    }
+
+    [Fact]
     public void ErrorHandlerRegisteredInDependencyInjection()
     {
         using var keys = new SessionKeyRingFixture();

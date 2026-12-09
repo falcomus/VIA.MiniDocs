@@ -94,6 +94,10 @@ public sealed partial class SessionHostTests
     await CreateUserAsync(db, "browser-d7", password, activeWorkspace: Guid.NewGuid());
     await CreateUserAsync(db, "browser-ap01", password, activeWorkspace: Guid.NewGuid());
     await InsertMetadataDocumentAsync(db, workspace, "Persistentes Testdokument");
+    // Navigation must not depend on metadata and drag tests mutating the D6 workspace.
+    var navigationWorkspace = Guid.NewGuid();
+    await CreateUserAsync(db, "browser-navigation", password, activeWorkspace: navigationWorkspace);
+    await InsertMetadataDocumentAsync(db, navigationWorkspace, "Persistentes Testdokument");
     using var keys = new SessionKeyRingFixture();
     using var host = CreateHost(runtime, keys).WithWebHostBuilder(builder =>
     {

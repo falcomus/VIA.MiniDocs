@@ -19,21 +19,26 @@ test('Persistenter Workspace bleibt bei Themen-, Such- und Filterwechseln sichtb
 
   try {
     await page.goto(origin);
-    await page.getByLabel('Benutzername').fill('browser-d6');
+    await page.getByLabel('Benutzername').fill('browser-navigation');
     await page.getByLabel('Passwort').fill(process.env.MINIDOCS_E2E_ADMIN_PASSWORD!);
     await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
     const overview = page.getByRole('region', { name: 'Dokumentübersicht' });
     const search = page.getByRole('searchbox', { name: 'Dokumente suchen' });
     const topics = page.getByRole('navigation', { name: 'Themen' });
     const filter = page.getByRole('button', { name: 'Filter', exact: true });
-    const inbox = topics.getByRole('button', { name: 'Nicht zugeordnet', exact: true });
+    const inbox = topics.getByRole('button', { name: /^(Nicht zugeordnet|Alle zugeordnet)$/ });
     const doc = overview.getByRole('checkbox', { name: 'Persistentes Testdokument auswählen' });
+    await expect(overview).toBeVisible();
     await inbox.click();
+    await expect(inbox).toHaveAttribute('aria-current', 'page');
     await expect(doc).toBeVisible();
     const seed = overview.locator('[data-document-id]').filter({
       has: page.getByRole('checkbox', { name: 'Persistentes Testdokument auswählen' }),
     });
-    fixturePreviewPath = `/api/v1/documents/${await seed.getAttribute('data-document-id')}/preview`;
+    await expect(seed).toHaveCount(1);
+    const seedId = await seed.getAttribute('data-document-id');
+    expect(seedId).toBeTruthy();
+    fixturePreviewPath = `/api/v1/documents/${seedId}/preview`;
     await page.evaluate(() => {
       const root = document.getElementById('root')!;
       const state = Reflect.get(window, 'minidocsNavigationProbe') as { emptyRoot: number };
@@ -54,6 +59,7 @@ test('Persistenter Workspace bleibt bei Themen-, Such- und Filterwechseln sichtb
       for (let attempt = 0; attempt < 12; attempt++) {
         await target.click();
         await expect(target).toHaveAttribute('aria-current', 'page');
+        await expect(doc).toHaveCount(0);
         await search.fill('Persistentes');
         await filter.click();
         await page.getByRole('button', { name: attempt % 2 ? 'Dieses Jahr' : '12 Monate' }).click();

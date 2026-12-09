@@ -45,7 +45,7 @@ it('trägt den Demo-Import atomar in Übersicht, Suche und Viewer weiter', async
   const search = screen.getByRole('searchbox', { name: 'Dokumente suchen' });
   fireEvent.change(search, { target: { value: 'AP02SuchmarkerNachImport' } });
   await waitFor(() =>
-    expect(screen.getByText('Offene Punkte – Entwurf', { selector: 'div' })).toBeInTheDocument(),
+    expect(screen.getByTitle('Offene Punkte – Entwurf')).toHaveTextContent('Offene Punkte – Entwurf'),
   );
   const overview = screen.getByRole('list', { name: 'Kachelansicht' });
   expect(within(overview).getByText('Treffer S. 1')).toBeInTheDocument();

@@ -153,15 +153,15 @@ export function DocumentList({
                 </strong>
                 <span className={styles.kind} title={document.fileName ?? undefined}>
                   {(!hasRedundantPdfFilename(document) || workspace?.searchActive) && (
-                    <>
+                    <span>
                       <Highlight
                         text={document.fileName ?? '—'}
                         terms={workspace?.results.get(document.id)?.terms ?? []}
-                      />{' '}
-                      ·{' '}
-                    </>
+                      />
+                      <span>{' · '}</span>
+                    </span>
                   )}
-                  {document.kind}
+                  <span>{document.kind}</span>
                 </span>
               </td>
               <td className={styles.secondary}>{formatDocumentDate(document.date)}</td>

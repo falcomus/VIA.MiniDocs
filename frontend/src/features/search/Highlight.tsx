@@ -40,13 +40,19 @@ export function Highlight({
     if (last && r.start <= last.end) last.end = Math.max(last.end, r.end);
     else merged.push({ ...r });
   }
+  // Reconcile segment elements rather than bare sibling text nodes. Browser translation
+  // can replace a text node behind React's back; the containing element remains removable.
   const output: React.ReactNode[] = [];
   let position = 0;
   for (const r of merged) {
-    output.push(text.slice(position, r.start));
-    output.push(<mark key={`${r.start}-${r.end}`}>{text.slice(r.start, r.end)}</mark>);
+    if (r.start > position) {
+      output.push(<span key={`text-${position}-${r.start}`}>{text.slice(position, r.start)}</span>);
+    }
+    output.push(<mark key={`mark-${r.start}-${r.end}`}>{text.slice(r.start, r.end)}</mark>);
     position = r.end;
   }
-  output.push(text.slice(position));
+  if (position < text.length) {
+    output.push(<span key={`text-${position}-${text.length}`}>{text.slice(position)}</span>);
+  }
   return <>{output}</>;
 }

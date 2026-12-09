@@ -88,6 +88,39 @@ it('ignoriert verspätete Antworten nach Kriterien- und Sitzungswechsel', async 
   expect(hook.result.current.items[0]?.document.id).toBe('new');
 });
 
+it('verwirft überholte Antworten auch bei A → B → A innerhalb derselben Sitzung', async () => {
+  const requests: { path: string; resolve: (value: Response) => void }[] = [];
+  const fetcher = vi.fn((path: string) => new Promise<Response>((resolve) => {
+    requests.push({ path, resolve });
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  const apiSource = source();
+  const a = '/api/v1/search?q=A';
+  const b = '/api/v1/search?q=B';
+  const hook = renderHook(({ path }) => usePersistentSearch(apiSource, path), {
+    initialProps: { path: a },
+  });
+  try {
+    await waitFor(() => expect(requests).toHaveLength(1));
+    hook.rerender({ path: b });
+    await waitFor(() => expect(requests).toHaveLength(2));
+    hook.rerender({ path: a });
+    await waitFor(() => expect(requests).toHaveLength(3));
+    expect(requests.map(({ path }) => path)).toEqual([a, b, a]);
+    await act(async () => { requests[2].resolve(response('current-a')); });
+    await waitFor(() => expect(hook.result.current.items[0]?.document.id).toBe('current-a'));
+    await act(async () => { requests[0].resolve(response('old-a')); });
+    expect(hook.result.current.items[0]?.document.id).toBe('current-a');
+    await act(async () => { requests[1].resolve(response('old-b')); });
+    expect(hook.result.current.items[0]?.document.id).toBe('current-a');
+    expect(hook.result.current.error).toBe('');
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  } finally {
+    hook.unmount();
+    for (const request of requests) request.resolve(response('cleanup'));
+  }
+});
+
 it('zeigt Fehler ohne lokale Ersatzsuche und erlaubt einen expliziten erneuten GET', async () => {
   const fetcher = vi
     .fn()

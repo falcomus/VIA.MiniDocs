@@ -206,6 +206,14 @@ export function usePersistentWorkspace(
     if (problem) setError(problem);
     return !problem;
   }
+  /** Read the same synchronous write guards used by run, including between renders. */
+  function moveBlockReason() {
+    const signal = current.current?.signal;
+    if (!signal || signal.aborted) return 'Die Workspace-Sitzung ist nicht mehr aktiv.';
+    if (inFlight.current) return 'Verschieben nicht möglich: Eine Änderung läuft bereits.';
+    if (!writable.current) return 'Die Daten sind nicht aktuell. Bitte zuerst neu laden.';
+    return '';
+  }
   function applyMoves(items: Move[]) {
     if (!batchAllowed(items.length)) return Promise.resolve(null);
     return run(async (signal) => {
@@ -280,6 +288,7 @@ export function usePersistentWorkspace(
     },
     error: error || recoveryError,
     busy,
+    moveBlockReason,
     topics:
       snapshot?.topics.map(({ topic, etag }): Topic => ({
         etag,
