@@ -123,6 +123,7 @@ export function TopicTree({
       <li className={styles.item} key={topic.id}>
         <div
           className={`${styles.itemRow} ${selectedTopicId === topic.id ? styles.selected : ''} ${drag?.dropTarget === topic.id || documentDrag?.target === topic.id ? styles.drop : ''}`}
+          data-document-drop-target={documentDrag ? true : undefined}
           draggable={!!drag && !topic.systemKey}
           onDragStart={(event) => {
             event.stopPropagation();

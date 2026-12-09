@@ -31,6 +31,7 @@ export function DocumentGrid({
       {folders.map((folder) => (
         <li
           key={folder.id}
+          data-document-drop-target={documentDrag ? true : undefined}
           className={`${styles.tile} ${documentDrag?.target === folder.id ? styles.drop : ''}`}
           onDragOver={(event) => {
             if (documentDrag?.over(folder.id)) {

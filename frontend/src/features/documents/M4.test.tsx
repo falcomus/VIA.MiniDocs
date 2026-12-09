@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import topicStyles from '../topics/TopicTree.module.css';
@@ -11,11 +11,13 @@ function row(title = 'Besprechungsnotizen – Eingang') {
     `[data-document-id="${title.startsWith('Besprechungs') ? 'demo-1' : 'demo-2'}"]`,
   )!;
 }
-function transfer() {
+function transfer(files: File[] = []) {
   const data = new Map<string, string>();
   return {
+    files,
+    dropEffect: 'none',
     get types() {
-      return [...data.keys()];
+      return [...data.keys(), ...(files.length ? ['Files'] : [])];
     },
     setData: (key: string, value: string) => data.set(key, value),
     getData: (key: string) => data.get(key) ?? '',
@@ -148,6 +150,91 @@ it('verschiebt die ausgewählte Gruppe per synthetischem Drop auf den Baum und s
   fireEvent.click(screen.getByRole('button', { name: 'Nicht zugeordnet' }));
   expect(checkbox()).toBeInTheDocument();
 });
+it('verschiebt einen gültigen Mischtransfer auf den Baum ohne Dateiimport', async () => {
+  render(<App />);
+  const dataTransfer = transfer([new File(['ignored'], 'unexpected.bin')]);
+  fireEvent.dragStart(row(), { dataTransfer });
+  fireEvent.dragOver(treeTarget(), { dataTransfer });
+  expect(dataTransfer.dropEffect).toBe('move');
+  await act(async () => {
+    fireEvent.drop(treeTarget(), { dataTransfer });
+  });
+  expect(screen.getByRole('heading', { name: 'Kunde Beta' })).toBeInTheDocument();
+  expect(checkbox()).toBeInTheDocument();
+  expect(screen.getByRole('status', { name: 'Statusmeldung' })).toHaveTextContent(
+    '1 Dokument verschoben',
+  );
+  expect(screen.queryByRole('region', { name: 'Importbericht' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Rückgängig' }));
+  expect(
+    screen.queryByRole('checkbox', { name: 'Besprechungsnotizen – Eingang auswählen' }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Nicht zugeordnet' }));
+  expect(checkbox()).toBeInTheDocument();
+});
+it.each(['missing', 'mismatch', 'both', 'both-without-files', 'outside', 'trash', 'transcript'])(
+  'weist ungültigen Mischtransfer ab und verbraucht eine vorhandene Session: %s',
+  async (reason) => {
+    render(<App />);
+    const files = reason === 'both-without-files' ? [] : [new File(['ignored'], 'unexpected.bin')];
+    const dataTransfer = transfer(files);
+    if (reason === 'missing') dataTransfer.setData('application/x-minidoc-docs', '["demo-1"]');
+    else fireEvent.dragStart(row(), { dataTransfer });
+    if (reason === 'mismatch') dataTransfer.setData('application/x-minidoc-docs', '["demo-2"]');
+    if (reason.startsWith('both')) dataTransfer.setData('application/x-minidoc-topic', 'alpha');
+    if (reason === 'transcript')
+      fireEvent.click(screen.getByRole('button', { name: 'Transkripte importieren' }));
+    const target =
+      reason === 'outside'
+        ? document.body
+        : reason === 'trash'
+          ? screen.getByRole('button', { name: 'Papierkorb' })
+          : reason === 'transcript'
+            ? screen.getByRole('dialog', { name: 'Transkripte importieren' })
+            : treeTarget();
+    fireEvent.dragOver(target, { dataTransfer });
+    if (reason !== 'mismatch') expect(dataTransfer.dropEffect).not.toBe('move');
+    const delivered = vi.fn();
+    target.addEventListener('drop', delivered);
+    try {
+      await act(async () => {
+        expect(fireEvent.drop(target, { dataTransfer })).toBe(false);
+      });
+      if (reason === 'missing' || reason === 'mismatch') expect(delivered).toHaveBeenCalledOnce();
+      else expect(delivered).not.toHaveBeenCalled();
+    } finally {
+      target.removeEventListener('drop', delivered);
+    }
+    if (reason === 'transcript')
+      fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
+    expect(checkbox()).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Importbericht' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rückgängig' })).not.toBeInTheDocument();
+    const retry = transfer();
+    retry.setData('application/x-minidoc-docs', '["demo-1"]');
+    fireEvent.drop(treeTarget(), { dataTransfer: retry });
+    expect(checkbox()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rückgängig' })).not.toBeInTheDocument();
+  },
+);
+it('weist einen gemischten Themen-Drag ab, ohne einen Dateiimport oder späteren Themen-Move auszulösen', async () => {
+  render(<App />);
+  const tree = within(screen.getByRole('navigation', { name: 'Themen' }));
+  const source = tree.getByRole('button', { name: 'Kunde Alpha' }).parentElement!;
+  const dataTransfer = transfer([new File(['ignored'], 'unexpected.bin')]);
+  fireEvent.dragStart(source, { dataTransfer });
+  fireEvent.dragOver(treeTarget(), { dataTransfer });
+  expect(dataTransfer.dropEffect).toBe('none');
+  await act(async () => {
+    fireEvent.drop(treeTarget(), { dataTransfer });
+  });
+  expect(screen.queryByRole('region', { name: 'Importbericht' })).not.toBeInTheDocument();
+  const retry = transfer();
+  retry.setData('application/x-minidoc-topic', 'alpha');
+  fireEvent.drop(treeTarget(), { dataTransfer: retry });
+  expect(tree.getByRole('button', { name: 'Kunden' }).closest('li')).toContainElement(source);
+  expect(tree.getByRole('button', { name: 'Kunde Beta' }).closest('li')).not.toContainElement(source);
+});
 it.each(['mismatch', 'no-start', 'escape', 'mixed'])(
   'weist widersprüchlichen Dokument-Drop %s ohne Zustandsänderung ab',
   (reason) => {
@@ -163,9 +250,14 @@ it.each(['mismatch', 'no-start', 'escape', 'mixed'])(
     expect(screen.queryByRole('button', { name: 'Rückgängig' })).not.toBeInTheDocument();
   },
 );
-it.each(['Listenansicht', 'Kachelansicht'])(
-  'verschiebt per synthetischem Drop auf einen direkten Ordner in %s',
-  async (view) => {
+it.each([
+  { view: 'Listenansicht', mixed: false },
+  { view: 'Kachelansicht', mixed: false },
+  { view: 'Listenansicht', mixed: true },
+  { view: 'Kachelansicht', mixed: true },
+])(
+  'verschiebt per synthetischem Drop auf einen direkten Ordner in $view (Mischtransfer: $mixed)',
+  async ({ view, mixed }) => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(checkbox());
@@ -185,10 +277,13 @@ it.each(['Listenansicht', 'Kachelansicht'])(
     const folder = within(container)
       .getByRole('button', { name: /Kunde Beta/ })
       .closest(view === 'Listenansicht' ? 'tr' : 'li')!;
-    const dataTransfer = transfer();
+    const dataTransfer = transfer(mixed ? [new File(['ignored'], 'unexpected.bin')] : []);
     fireEvent.dragStart(row(), { dataTransfer });
     fireEvent.dragOver(folder, { dataTransfer });
-    fireEvent.drop(folder, { dataTransfer });
+    await act(async () => {
+      fireEvent.drop(folder, { dataTransfer });
+    });
+    expect(screen.queryByRole('region', { name: 'Importbericht' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Kunde Beta' })).toBeInTheDocument();
     expect(checkbox()).toBeInTheDocument();
     await user.click(

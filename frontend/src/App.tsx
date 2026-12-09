@@ -345,6 +345,7 @@ export function App({
   >(null);
   const [dialogError, setDialogError] = useState('');
   const importRef = useRef<(files: File[]) => void>(() => {});
+  const cancelDropRef = useRef<(keepDocument: boolean) => void>(() => {});
 
   function showDownloadedBlob(blob: Blob, fileName: string) {
     const url = URL.createObjectURL(blob);
@@ -784,19 +785,46 @@ export function App({
     };
   });
   useEffect(() => {
-    function isFiles(event: DragEvent) {
-      return Array.from(event.dataTransfer?.types ?? []).includes('Files');
+    function classify(event: DragEvent) {
+      const types = Array.from(event.dataTransfer?.types ?? []);
+      const files = types.includes('Files');
+      const documents = types.includes('application/x-minidoc-docs');
+      const topics = types.includes('application/x-minidoc-topic');
+      const target = event.target instanceof Element ? event.target : null;
+      const special = target?.closest('[data-transcript-drop], [data-trash-drop-target]');
+      // A MIME type is routing information, not authorization. Only the document
+      // target may validate and consume a matching internal session and payload.
+      const mixed = (documents && topics) || (files && (documents || topics));
+      const forward =
+        mixed && documents && !topics && !special &&
+        !!target?.closest('[data-document-drop-target]');
+      return { files, mixed, forward, target };
     }
     function over(event: DragEvent) {
-      if (isFiles(event)) event.preventDefault();
+      const { files, mixed, forward } = classify(event);
+      if (mixed) {
+        // Prevent file navigation without advertising a valid move. A valid
+        // document target overrides 'none' only after its existing hover guards.
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+        if (!forward) event.stopPropagation();
+        return;
+      }
+      if (files) event.preventDefault();
     }
     function drop(event: DragEvent) {
-      if (!isFiles(event)) return;
-      if (event.target instanceof Element && event.target.closest('[data-transcript-drop]')) return;
+      const { files, mixed, forward, target } = classify(event);
+      if (mixed) {
+        event.preventDefault();
+        cancelDropRef.current(forward);
+        if (!forward) event.stopPropagation();
+        return;
+      }
+      if (!files) return;
+      if (target?.closest('[data-transcript-drop]')) return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.target instanceof Element && event.target.closest('[data-trash-drop-target]'))
-        return;
+      if (target?.closest('[data-trash-drop-target]')) return;
       importRef.current(Array.from(event.dataTransfer?.files ?? []));
     }
     window.addEventListener('dragover', over, true);
@@ -819,6 +847,12 @@ export function App({
     navigationRevision,
     isPersistent,
   );
+  useLayoutEffect(() => {
+    cancelDropRef.current = (keepDocument) => {
+      drag.cancel();
+      if (!keepDocument) documentDrag.cancel();
+    };
+  });
   function moveToTrash(items: { id: string; etag?: string }[]) {
     if (persistent?.busy || trashBusyRef.current || workspaceScope.aborted) return;
     if (items.length > trashActionLimit) {

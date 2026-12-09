@@ -94,6 +94,7 @@ export function DocumentList({
           {folders.map((folder) => (
             <tr
               key={folder.id}
+              data-document-drop-target={documentDrag ? true : undefined}
               className={documentDrag?.target === folder.id ? styles.drop : undefined}
               onDragOver={(event) => {
                 if (documentDrag?.over(folder.id)) {
