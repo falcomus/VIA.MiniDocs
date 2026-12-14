@@ -1,52 +1,54 @@
+import { formatUi, type MessageKey } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import styles from './ImportReport.module.css';
 import type { ImportResult, ImportStatus } from './importResult';
 
-const labels: Record<ImportStatus, string> = {
-  success: 'Bestätigt erfolgreich',
-  warning: 'Bestätigt mit Warnung',
-  pending: 'Wartet auf Zuordnung',
-  failed: 'Fehlgeschlagen',
-  skipped: 'Übersprungen',
-  aborted: 'Abgebrochen',
-  unconfirmed: 'Unbestätigt',
-  'not-started': 'Nicht gestartet',
+const labels: Record<ImportStatus, MessageKey> = {
+  success: 'imports.confirmed_successful',
+  warning: 'imports.confirmed_with_warning',
+  pending: 'imports.awaiting_assignment',
+  failed: 'imports.failed',
+  skipped: 'imports.skipped',
+  aborted: 'imports.aborted',
+  unconfirmed: 'imports.unconfirmed',
+  'not-started': 'imports.not_started',
 };
-const messages = {
+const reportMessages = {
   unconfirmed: [
     '?',
-    'Import nicht vollständig bestätigt',
-    'Prüfe den aktuellen Bestand, bevor du den Import erneut startest.',
+    'imports.import_not_fully_confirmed',
+    'imports.check_the_current_document_collection_before_restarting_the_import',
   ],
   failed: [
     '×',
-    'Beim Import sind Fehler aufgetreten',
-    'Prüfe die betroffenen Dateien und importiere nur diese erneut.',
+    'imports.errors_occurred_during_import',
+    'imports.check_the_affected_files_and_reimport_only_those_files',
   ],
   aborted: [
     '■',
-    'Import abgebrochen',
-    'Bestätigte Ergebnisse bleiben erhalten. Prüfe, welche Dateien noch fehlen.',
+    'imports.import_aborted',
+    'imports.confirmed_results_are_retained_check_which_files_are_still_missing',
   ],
   'not-started': [
     '■',
-    'Import nicht vollständig ausgeführt',
-    'Prüfe, welche Dateien noch verarbeitet werden müssen.',
+    'imports.import_not_fully_completed',
+    'imports.check_which_files_still_need_to_be_processed',
   ],
   pending: [
     '⚠',
-    'Transkripte brauchen eine Zuordnung',
-    'Prüfe die offenen Zuordnungen. Fehlt ein PDF, importiere es über die Dokumentübersicht.',
+    'imports.transcripts_require_assignment',
+    'imports.review_the_pending_assignments_if_a_pdf_is_missing_import_it_from_the_document_overview',
   ],
-  warning: ['⚠', 'Import mit Hinweisen', 'Prüfe die Hinweise zu den betroffenen Dateien.'],
+  warning: ['⚠', 'imports.import_with_notices', 'imports.review_the_notices_for_the_affected_files'],
   skipped: [
     '⚠',
-    'Dateien wurden übersprungen',
-    'Prüfe die Dateiformate und importiere fehlende Inhalte erneut.',
+    'imports.files_were_skipped',
+    'imports.check_the_file_formats_and_reimport_missing_content',
   ],
   success: [
     '✓',
-    'Import abgeschlossen',
-    'Die bestätigten Inhalte stehen im Dokumentbestand bereit.',
+    'imports.import_complete',
+    'imports.confirmed_content_is_available_in_the_document_collection',
   ],
 } as const;
 const priority = [
@@ -68,6 +70,7 @@ export function ImportReport({
   readonly onReview?: () => void;
   readonly onClose: () => void;
 }) {
+  const { t } = useLocale();
   if (!results.length) return null;
   const confirmed = (kind: ImportResult['kind']) =>
     results.filter(
@@ -88,17 +91,18 @@ export function ImportReport({
   const wordOnly = results.every(
     ({ name, status }) => status === 'skipped' && /\.docx?$/i.test(name),
   );
+  const [reportIcon, headingKey, adviceKey] = reportMessages[status];
   const [icon, heading, advice] = wordOnly
     ? [
         '⚠',
         results.length === 1
-          ? 'Word-Datei wurde nicht importiert'
-          : 'Word-Dateien wurden nicht importiert',
-        'Bitte exportiere die Dokumente zunächst als PDF.',
+          ? t('imports.word_file_was_not_imported')
+          : t('imports.word_files_were_not_imported'),
+        t('imports.export_the_documents_as_pdfs_first'),
       ]
-    : messages[status];
+    : [reportIcon, t(headingKey), t(adviceKey)];
   return (
-    <section aria-label="Importbericht" className={styles.report}>
+    <section aria-label={t('imports.import_report')} className={styles.report}>
       <header className={styles.header}>
         <div>
           <h2 className={styles.heading} data-status={status}>
@@ -106,12 +110,12 @@ export function ImportReport({
           </h2>
           <p className={styles.advice}>{advice}</p>
           <p role="status" className={styles.counts}>
-            {pdfs} PDF{pdfs === 1 ? '' : 's'} importiert · {transcripts} Transkript
-            {transcripts === 1 ? '' : 'e'} zugeordnet · {pending} offene Zuordnung
-            {pending === 1 ? '' : 'en'} · {errors} Fehler
-            {count('skipped') > 0 &&
-              ` · ${count('skipped')} Datei${count('skipped') === 1 ? '' : 'en'} übersprungen`}
-            {wordOnly && ' · Keine Änderungen am Dokumentbestand'}
+            {formatUi(t(pdfs === 1 ? 'imports.pdf_one' : 'imports.pdf_many'), { count: pdfs })} ·{' '}
+            {formatUi(t(transcripts === 1 ? 'imports.assigned_one' : 'imports.assigned_many'), { count: transcripts })} ·{' '}
+            {formatUi(t(pending === 1 ? 'imports.pending_one' : 'imports.pending_many'), { count: pending })} ·{' '}
+            {formatUi(t(errors === 1 ? 'imports.error_one' : 'imports.error_many'), { count: errors })}
+            {count('skipped') > 0 && formatUi(t(count('skipped') === 1 ? 'imports.skipped_one' : 'imports.skipped_many'), { count: count('skipped') })}
+            {wordOnly && t('imports.no_changes_to_the_document_collection')}
           </p>
         </div>
         {onReview &&
@@ -119,11 +123,11 @@ export function ImportReport({
             (row) => row.kind === 'transcript' && row.status === 'pending' && row.transcriptId,
           ) && (
             <button type="button" onClick={onReview}>
-              Offene Zuordnungen prüfen
+              {t('imports.review_pending_assignments')}
             </button>
           )}
         <button type="button" onClick={onClose}>
-          Importbericht schließen
+          {t('imports.close_import_report')}
         </button>
       </header>
       {!wordOnly &&
@@ -134,11 +138,11 @@ export function ImportReport({
         ))}
       <details>
         <summary>Details ({results.length})</summary>
-        <ul aria-label="Importergebnisse">
+        <ul aria-label={t('imports.import_results')}>
           {results.map(({ source, name, status, reason }, index) => (
             <li key={index}>
               {source === name || name.startsWith(source + ' → ') ? name : `${source} → ${name}`} ·{' '}
-              {labels[status]}
+              {t(labels[status])}
               {reason && ` · ${reason}`}
             </li>
           ))}
@@ -146,13 +150,13 @@ export function ImportReport({
       </details>
       {results.some(({ requestId }) => requestId) && (
         <details className={styles.diagnostics}>
-          <summary>Technische Diagnose</summary>
+          <summary>{t('imports.technical_diagnostics')}</summary>
           <ul>
             {results
               .filter(({ requestId }) => requestId)
               .map(({ name, requestId }, index) => (
                 <li key={index}>
-                  {name} · Vorgang <code>{requestId}</code>
+                  {name} {t('imports.request_label')}{' '}<code>{requestId}</code>
                 </li>
               ))}
           </ul>

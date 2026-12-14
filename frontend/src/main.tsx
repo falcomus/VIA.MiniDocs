@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { AuthApp } from './features/auth/AuthApp';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { buildInfo } from './buildInfo';
+import { LocaleProvider } from './features/localization/LocaleProvider';
+import { DemoLoading } from './components/DemoLoading';
 import './styles/global.css';
 
 const DemoApp = lazy(() => import('./App').then(({ App }) => ({ default: App })));
@@ -30,19 +32,21 @@ createRoot(container, {
   },
 }).render(
   <StrictMode>
-    <AppErrorBoundary onReload={() => window.location.reload()}>
-      {import.meta.env.MODE !== 'demo' ? (
-        <AuthApp />
-      ) : (
-        <Suspense fallback={<p role="status">Demo wird geladen …</p>}>
-          {new URLSearchParams(window.location.search).has('viewer') ||
-          new URLSearchParams(window.location.search).has('document') ? (
-            <DemoViewer />
-          ) : (
-            <DemoApp />
-          )}
-        </Suspense>
-      )}
-    </AppErrorBoundary>
+    <LocaleProvider>
+      <AppErrorBoundary onReload={() => window.location.reload()}>
+        {import.meta.env.MODE !== 'demo' ? (
+          <AuthApp />
+        ) : (
+          <Suspense fallback={<DemoLoading />}>
+            {new URLSearchParams(window.location.search).has('viewer') ||
+            new URLSearchParams(window.location.search).has('document') ? (
+              <DemoViewer />
+            ) : (
+              <DemoApp />
+            )}
+          </Suspense>
+        )}
+      </AppErrorBoundary>
+    </LocaleProvider>
   </StrictMode>,
 );

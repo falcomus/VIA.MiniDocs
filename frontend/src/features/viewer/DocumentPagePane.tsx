@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useState } from 'react';
 import type { DocumentSummary } from '../documents/document.types';
 import { PdfRenderer } from './PdfRenderer';
@@ -25,6 +26,7 @@ export function DocumentPagePane({
   readonly navigation?: number;
   readonly onVisiblePage?: (page: number) => void;
 }) {
+  const { t } = useLocale();
   if (source.kind === 'demo') return <ViewerPage document={document} page={page} zoom={zoom} />;
   if (!source.blob && document.demoUrl)
     return (
@@ -39,7 +41,7 @@ export function DocumentPagePane({
         onVisiblePage={onVisiblePage}
       />
     );
-  if (!source.blob) return <p role="alert">Keine PDF-Quelle vorhanden.</p>;
+  if (!source.blob) return <p role="alert">{t('viewer.no_pdf_source_available')}</p>;
   if (onVisiblePage)
     return (
       <ContinuousPdfRenderer
@@ -68,6 +70,7 @@ function LazyPdf({
   url,
   ...props
 }: Omit<Parameters<typeof DocumentPagePane>[0], 'source'> & { readonly url: string }) {
+  const { t } = useLocale();
   const [state, setState] = useState<Blob | 'error' | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -82,7 +85,7 @@ function LazyPdf({
       });
     return () => controller.abort();
   }, [url]);
-  if (state === 'error') return <p role="alert">PDF konnte nicht geladen werden.</p>;
-  if (!state) return <p role="status">PDF wird geladen …</p>;
+  if (state === 'error') return <p role="alert">{t('viewer.the_pdf_could_not_be_loaded')}</p>;
+  if (!state) return <p role="status">{t('viewer.loading_pdf')}</p>;
   return <DocumentPagePane {...props} source={{ kind: 'pdf', blob: state }} />;
 }

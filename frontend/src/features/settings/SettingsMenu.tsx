@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useTheme } from './useTheme';
 import type { ThemeMode } from './theme';
-import { buildIdentification } from '../../buildInfo';
+import { localizedBuildIdentification } from '../../buildInfo';
+import { useLocale } from '../localization/useLocale';
+import { LanguageSelector } from '../localization/LanguageSelector';
 import styles from './SettingsMenu.module.css';
 export function SettingsMenu({
   onManageTags,
@@ -16,6 +18,7 @@ export function SettingsMenu({
   readonly openingMode: OpeningMode;
   readonly onOpeningModeChange: (mode: OpeningMode) => void;
 }) {
+  const { language, t } = useLocale();
   const [open, setOpen] = useState(false);
   const { mode, setMode } = useTheme();
   const root = useRef<HTMLDivElement>(null);
@@ -42,9 +45,9 @@ export function SettingsMenu({
     };
   }, [open]);
   const choices: readonly [ThemeMode, string, 'sun' | 'moon' | 'monitor'][] = [
-    ['light', 'Hell', 'sun'],
-    ['dark', 'Dunkel', 'moon'],
-    ['system', 'System', 'monitor'],
+    ['light', t('common.light'), 'sun'],
+    ['dark', t('common.dark'), 'moon'],
+    ['system', t('common.system'), 'monitor'],
   ];
   return (
     <div className={styles.root} ref={root}>
@@ -52,8 +55,8 @@ export function SettingsMenu({
         ref={gear}
         type="button"
         className={styles.gear}
-        title="Einstellungen"
-        aria-label="Einstellungen"
+        title={t('common.settings')}
+        aria-label={t('common.settings')}
         aria-expanded={open}
         aria-controls="settings-panel"
         onClick={() => setOpen(!open)}
@@ -61,10 +64,10 @@ export function SettingsMenu({
         <Icon name="gear" />
       </button>
       {open && (
-        <section id="settings-panel" className={styles.panel} aria-label="Einstellungen">
-          <h2>Einstellungen</h2>
+        <section id="settings-panel" className={styles.panel} aria-label={t('common.settings')}>
+          <h2>{t('common.settings')}</h2>
           <fieldset>
-            <legend>Darstellung</legend>
+            <legend>{t('common.appearance')}</legend>
             <div className={styles.choices}>
               {choices.map(([value, label, icon]) => (
                 <label key={value}>
@@ -82,13 +85,14 @@ export function SettingsMenu({
               ))}
             </div>
           </fieldset>
+          <LanguageSelector />
           <fieldset>
-            <legend>Dokumente öffnen</legend>
+            <legend>{t('settings.openDocuments')}</legend>
             <div className={styles.choices}>
               {(
                 [
-                  ['overlay', 'Im Overlay', 'overlay'],
-                  ['tab', 'In neuem Tab', 'external'],
+                  ['overlay', t('settings.overlay'), 'overlay'],
+                  ['tab', t('settings.tab'), 'external'],
                 ] as const
               ).map(([value, label, icon]) => (
                 <label key={value}>
@@ -113,7 +117,7 @@ export function SettingsMenu({
             }}
           >
             <Icon name="tag" />
-            <span>Tags verwalten</span>
+            <span>{t('settings.manageTags')}</span>
             <Icon name="chevron" />
           </button>
           {onDemoReset && (
@@ -126,10 +130,10 @@ export function SettingsMenu({
                 onDemoReset();
               }}
             >
-              Demo-Daten neu laden
+              {t('settings.resetDemo')}
             </button>
           )}
-          <p className={styles.buildInfo}>{buildIdentification}</p>
+          <p className={styles.buildInfo}>{localizedBuildIdentification(language)}</p>
         </section>
       )}
     </div>

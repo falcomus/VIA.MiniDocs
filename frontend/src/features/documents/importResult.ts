@@ -1,3 +1,6 @@
+import { operationText } from '../localization/operationText';
+import type { Language } from '../localization/language';
+import { translate } from '../localization/messages';
 import type { TranscriptImport } from './transcriptImport';
 export type ImportStatus =
   | 'success'
@@ -24,10 +27,8 @@ export interface ImportResult extends ImportOutcome {
   readonly awaitingConfirmation?: boolean;
 }
 
-export function importSkipReason(name: string) {
-  return /\.docx?$/i.test(name)
-    ? 'Word-Dateien werden nicht importiert. Bitte als PDF exportieren.'
-    : 'Dieser Dateityp wird nicht unterstützt.';
+export function importSkipReason(name: string, language: Language = 'de') {
+  return translate(language, /\.docx?$/i.test(name) ? 'imports.word_skip' : 'imports.unsupported_file');
 }
 
 export type ResolveTranscriptImport = (
@@ -44,7 +45,7 @@ export class ImportStructureError extends Error {
     cause: unknown,
     readonly entries: readonly ImportResult[] = [],
   ) {
-    super(cause instanceof Error ? cause.message : 'Das Archiv ist strukturell ungültig.', {
+    super(cause instanceof Error ? cause.message : operationText('operation.the_archive_structure_is_invalid'), {
       cause,
     });
   }

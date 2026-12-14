@@ -1,5 +1,8 @@
+import { formatUi, type MessageKey } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { documentReducer } from '../documents/documentOperations';
+import type { DocumentAction, DocumentState } from '../documents/documentOperations';
 import { initialDocuments, initialTags, initialTopics } from '../documents/demoDataset';
 import type { DocumentSummary } from '../documents/document.types';
 import type { TagDefinition } from '../documents/tags';
@@ -15,6 +18,7 @@ import type { DocumentMetadataChange } from '../documents/documentMetadata';
 
 /** A received Blob belongs to this tab; no continued connection or opener is needed. */
 export function StandaloneViewer() {
+  const { t } = useLocale();
   useTheme();
   const params = new URLSearchParams(window.location.search);
   const id = params.get('document') ?? '';
@@ -25,7 +29,7 @@ export function StandaloneViewer() {
   const demo = initialDocuments.find((item) => item.id === id);
   const [transfer, setTransfer] = useState<PdfResponse | 'missing' | null>(null);
   const [pending, setPending] = useState(0);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<MessageKey | ''>('');
   const [topicState, setTopicState] = useState<{
     documentId: string;
     topicId: string;
@@ -37,13 +41,13 @@ export function StandaloneViewer() {
   const returnRequested = useRef(false);
   const closeAfterAck = () => {
     window.close();
-    setMessage('Bitte zum weiterhin geöffneten Übersichtstab zurückkehren.');
+    setMessage('viewer.return_to_overview_tab');
   };
   useEffect(() => {
     if (!pending) return;
     const timeout = window.setTimeout(() => {
       setMessage(
-        'Keine Bestätigung von der Dokumentübersicht. Bitte diesen Tab geöffnet lassen und die Übersicht prüfen.',
+        'viewer.no_overview_ack',
       );
     }, 5000);
     return () => window.clearTimeout(timeout);
@@ -129,14 +133,14 @@ export function StandaloneViewer() {
     return <Unavailable />;
   if ((!demo || owner) && typeof BroadcastChannel === 'undefined') return <Unavailable />;
   if ((!demo || owner) && !transfer)
-    return <main role="status">Dokument wird aus dem Hauptfenster angefordert …</main>;
+    return <main role="status">{t('viewer.requesting_document_from_the_overview_tab')}</main>;
   if ((!demo || owner) && transfer === 'missing') return <Unavailable />;
   const received = transfer && transfer !== 'missing' ? transfer : null;
   const doc = received?.document ?? demo;
   if (!doc) return <Unavailable />;
   return (
     <>
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status">{t(message)}</p>}
       <StandaloneDocument
         key={doc.id}
         doc={doc}
@@ -194,27 +198,27 @@ export function StandaloneViewer() {
             ? () => {
                 if (pendingIds.current.size) {
                   returnRequested.current = true;
-                  setMessage('Änderungen werden noch an die Dokumentübersicht übertragen …');
+                  setMessage('viewer.changes_are_still_being_sent_to_the_document_overview');
                 } else closeAfterAck();
               }
             : undefined
         }
       />
-      {pending > 0 && <p role="status">{pending} Änderung(en) warten auf Bestätigung.</p>}
+      {pending > 0 && <p role="status">{formatUi(t('viewer.pending_changes'), { count: pending })}</p>}
     </>
   );
 }
 function Unavailable() {
+  const { t } = useLocale();
   return (
     <main className={styles.unavailable}>
       <Icon name="file" className={styles.unavailableIcon} />
-      <h1>Dokument nicht verfügbar</h1>
+      <h1>{t('viewer.document_unavailable')}</h1>
       <p>
-        Das Dokument konnte nicht aus dem Hauptfenster übernommen werden. Öffnen Sie es dort erneut;
-        nach Neuladen gehen lokale PDFs verloren.
+        {t('viewer.the_document_could_not_be_retrieved_from_the_overview_tab_open_it_again_there_local_pdfs_are_lost_on_reload')}
       </p>
       <a className={styles.actionButton} href={window.location.pathname}>
-        Zur Dokumentübersicht
+        {t('viewer.back_to_document_overview')}
       </a>
     </main>
   );
@@ -244,13 +248,17 @@ function StandaloneDocument({
   readonly topicState: { documentId: string; topicId: string; topics: readonly Topic[] } | null;
   readonly onReturn?: () => void;
 }) {
-  const [state, dispatch] = useReducer(documentReducer, {
-    documents: [doc],
-    selected: [],
-    anchor: null,
-    undo: null,
-    message: '',
-  });
+  const { language } = useLocale();
+  const [state, dispatch] = useReducer(
+    (state: DocumentState, action: DocumentAction) => documentReducer(state, action, language),
+    {
+      documents: [doc],
+      selected: [],
+      anchor: null,
+      undo: null,
+      message: '',
+    },
+  );
   useEffect(() => {
     if (topicState?.documentId === doc.id)
       dispatch({

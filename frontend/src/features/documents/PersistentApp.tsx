@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/useLocale';
 import type { ReactNode } from 'react';
 import { App } from '../../App';
 import type { ApiClient } from '../auth/api';
@@ -19,6 +20,7 @@ export function PersistentApp({
   readonly onSessionChanged: () => void;
   readonly actions: ReactNode;
 }) {
+  const { t } = useLocale();
   const workspace = usePersistentWorkspace(
     api,
     workspaceId,
@@ -32,10 +34,10 @@ export function PersistentApp({
     </PrivatePreviewSession.Provider>
   ) : (
     <section>
-      <p role="status">Dein Workspace ist aktiv. Die Dokumentübersicht wird geladen.</p>
+      <p role="status">{t('auth.workspaceLoading')}</p>
       {workspace.error && (
         <p role="alert">
-          {workspace.error} <button onClick={() => void workspace.reload()}>Neu laden</button>
+          {workspace.error} <button onClick={() => void workspace.reload()}>{t('workspace.reload')}</button>
         </p>
       )}
       {actions}

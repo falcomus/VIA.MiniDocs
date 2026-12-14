@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 const maximumImportBytes = 10 * 1024 * 1024;
 const maximumPageBytes = 1024 * 1024;
 const maximumPages = 10_000;
@@ -42,9 +43,9 @@ export function parseTranscriptImport(text: string, sourceName: string): Transcr
     hasUnpairedSurrogate(text) ||
     hasUnpairedSurrogate(sourceName)
   )
-    throw new RangeError('Ungültige Unicode-Zeichen im Transkript.');
+    throw new RangeError(operationText('operation.invalid_unicode_characters_in_the_transcript'));
   if (utf8.encode(text).length > maximumImportBytes)
-    throw new RangeError('Transkriptdatei zu groß.');
+    throw new RangeError(operationText('operation.transcript_file_too_large'));
   if (text.startsWith('<!-- VIA.MiniDocs transcript-format:')) {
     return parseVersioned(text, sourceName, utf8);
   }
@@ -56,7 +57,7 @@ export function parseTranscriptImport(text: string, sourceName: string): Transcr
     if (/^#\s+/.test(line)) {
       const raw = line.replace(/^#\s+/, '').trim().replace(/^`|`$/g, '');
       const fileName = /\.pdf$/i.test(raw) ? raw : `${raw}.pdf`;
-      if (!raw || [...fileName].length > 255) throw new RangeError('Ungültiger PDF-Dateiname.');
+      if (!raw || [...fileName].length > 255) throw new RangeError(operationText('operation.invalid_pdf_filename'));
       current = {
         fileName,
         meta: { date: null, topic: null, title: null, tags: null },
@@ -68,7 +69,7 @@ export function parseTranscriptImport(text: string, sourceName: string): Transcr
       continue;
     }
     if (!current) continue;
-    const heading = /^##\s*Seite\s+(\d+)/i.exec(line);
+    const heading = /^##\s*(?:Seite|Page)\s+(\d+)/i.exec(line);
     if (heading) {
       const number = Number(heading[1]);
       if (
@@ -76,17 +77,17 @@ export function parseTranscriptImport(text: string, sourceName: string): Transcr
         number < 1 ||
         current.pages.some((p) => p.page === number)
       )
-        throw new RangeError('Ungültige oder doppelte Seitennummer.');
-      if (++count > maximumPages) throw new RangeError('Zu viele Transkriptseiten.');
+        throw new RangeError(operationText('operation.invalid_or_duplicate_page_number'));
+      if (++count > maximumPages) throw new RangeError(operationText('operation.too_many_transcript_pages'));
       page = { page: number, lines: [] };
       current.pages.push(page);
       continue;
     }
     if (page) page.lines.push(line);
     else {
-      const meta = /^(Datum|Thema|Titel|Tags)\s*:\s*(.+)$/i.exec(line);
+      const meta = /^(Datum|Date|Thema|Topic|Titel|Title|Tags)\s*:\s*(.+)$/i.exec(line);
       if (meta) {
-        const keys = { datum: 'date', thema: 'topic', titel: 'title', tags: 'tags' } as const;
+        const keys = { datum: 'date', date: 'date', thema: 'topic', topic: 'topic', titel: 'title', title: 'title', tags: 'tags' } as const;
         const key = keys[meta[1].toLowerCase() as keyof typeof keys];
         current.meta[key] = meta[2].trim();
       } else if (line.trim()) current.loose.push(line);
@@ -94,14 +95,14 @@ export function parseTranscriptImport(text: string, sourceName: string): Transcr
   }
   return blocks.flatMap((block) => {
     if (!block.pages.length && block.loose.length) {
-      if (++count > maximumPages) throw new RangeError('Zu viele Transkriptseiten.');
+      if (++count > maximumPages) throw new RangeError(operationText('operation.too_many_transcript_pages'));
       block.pages.push({ page: 1, lines: block.loose });
     }
     if (!block.pages.length) return [];
     const pages = block.pages.map(({ page: number, lines }) => {
       const value = lines.join('\n').trim();
       if (utf8.encode(value).length > maximumPageBytes)
-        throw new RangeError('Transkriptseite zu groß.');
+        throw new RangeError(operationText('operation.transcript_page_too_large'));
       return { page: number, text: value };
     });
     return [{ fileName: block.fileName, sourceName, meta: block.meta, pages }];
@@ -109,10 +110,10 @@ export function parseTranscriptImport(text: string, sourceName: string): Transcr
 }
 
 function parseVersioned(text: string, sourceName: string, utf8: TextEncoder): TranscriptImport[] {
-  if (/\r(?!\n)/.test(text)) throw new RangeError('Ungültiger Zeilenumbruch im Transkript.');
+  if (/\r(?!\n)/.test(text)) throw new RangeError(operationText('operation.invalid_line_break_in_the_transcript'));
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   if (lines.shift() !== '<!-- VIA.MiniDocs transcript-format: 1 -->')
-    throw new RangeError('Unbekannte Transkriptformatversion.');
+    throw new RangeError(operationText('operation.unknown_transcript_format_version'));
   const result: TranscriptImport[] = [];
   let index = 0;
   let pageCount = 0;
@@ -120,7 +121,7 @@ function parseVersioned(text: string, sourceName: string, utf8: TextEncoder): Tr
     if (index === lines.length - 1 && lines[index] === '') break;
     const header = /^# ([^\r\n]+\.pdf)$/i.exec(lines[index++]);
     if (!header || [...header[1]].length > 255 || /[\\/\x00-\x1f\x7f]/.test(header[1]))
-      throw new RangeError('Ungültiger Dokumentkopf im Transkript.');
+      throw new RangeError(operationText('operation.invalid_document_header_in_the_transcript'));
     const meta = parseVersionedMetadata(lines[index++]);
     const pages: { page: number; text: string }[] = [];
     const numbers = new Set<number>();
@@ -132,12 +133,12 @@ function parseVersioned(text: string, sourceName: string, utf8: TextEncoder): Tr
       const heading = /^## Seite ([1-9]\d*)$/.exec(lines[index++]);
       const page = heading ? Number(heading[1]) : NaN;
       if (!Number.isSafeInteger(page) || numbers.has(page) || ++pageCount > maximumPages)
-        throw new RangeError('Ungültige oder doppelte Seitennummer.');
+        throw new RangeError(operationText('operation.invalid_or_duplicate_page_number'));
       let pageText: unknown;
       try {
         pageText = JSON.parse(lines[index++]);
       } catch {
-        throw new RangeError('Ungültiger Transkriptseitentext.');
+        throw new RangeError(operationText('operation.invalid_transcript_page_text'));
       }
       if (
         typeof pageText !== 'string' ||
@@ -145,11 +146,11 @@ function parseVersioned(text: string, sourceName: string, utf8: TextEncoder): Tr
         hasUnpairedSurrogate(pageText) ||
         utf8.encode(pageText).length > maximumPageBytes
       )
-        throw new RangeError('Ungültiger Transkriptseitentext.');
+        throw new RangeError(operationText('operation.invalid_transcript_page_text'));
       numbers.add(page);
       pages.push({ page, text: pageText });
     }
-    if (!pages.length) throw new RangeError('Transkript ohne Seiten.');
+    if (!pages.length) throw new RangeError(operationText('operation.transcript_has_no_pages'));
     result.push({
       fileName: header[1],
       sourceName,
@@ -163,7 +164,7 @@ function parseVersioned(text: string, sourceName: string, utf8: TextEncoder): Tr
 type TranscriptMetadata = TranscriptImport['meta'];
 
 function readJsonString(line: string, start: number): { value: string; next: number } {
-  if (line[start] !== '"') throw new RangeError('Ungültiges JSON im Transkript.');
+  if (line[start] !== '"') throw new RangeError(operationText('operation.invalid_json_in_the_transcript'));
   let end = start + 1;
   while (end < line.length) {
     const char = line[end];
@@ -172,18 +173,18 @@ function readJsonString(line: string, start: number): { value: string; next: num
       continue;
     }
     if (char === '"') break;
-    if (char.charCodeAt(0) < 0x20) throw new RangeError('Ungültiges JSON im Transkript.');
+    if (char.charCodeAt(0) < 0x20) throw new RangeError(operationText('operation.invalid_json_in_the_transcript'));
     end++;
   }
-  if (end >= line.length) throw new RangeError('Ungültiges JSON im Transkript.');
+  if (end >= line.length) throw new RangeError(operationText('operation.invalid_json_in_the_transcript'));
   let value: unknown;
   try {
     value = JSON.parse(line.slice(start, end + 1));
   } catch {
-    throw new RangeError('Ungültiges JSON im Transkript.');
+    throw new RangeError(operationText('operation.invalid_json_in_the_transcript'));
   }
   if (typeof value !== 'string' || hasUnpairedSurrogate(value) || value.includes('\0'))
-    throw new RangeError('Ungültiger Text im Transkript.');
+    throw new RangeError(operationText('operation.invalid_text_in_the_transcript'));
   return { value, next: end + 1 };
 }
 
@@ -207,7 +208,7 @@ function parseVersionedMetadata(line: string): TranscriptMetadata {
   };
   const expect = (char: string) => {
     whitespace();
-    if (line[cursor++] !== char) throw new RangeError('Ungültige Transkriptmetadaten.');
+    if (line[cursor++] !== char) throw new RangeError(operationText('operation.invalid_transcript_metadata'));
   };
   try {
     expect('{');
@@ -216,7 +217,7 @@ function parseVersionedMetadata(line: string): TranscriptMetadata {
       const keyToken = readJsonString(line, cursor);
       cursor = keyToken.next;
       if (!allowed.has(keyToken.value) || seen.has(keyToken.value))
-        throw new RangeError('Ungültige Transkriptmetadaten.');
+        throw new RangeError(operationText('operation.invalid_transcript_metadata'));
       seen.add(keyToken.value);
       expect(':');
       whitespace();
@@ -237,9 +238,9 @@ function parseVersionedMetadata(line: string): TranscriptMetadata {
     expect('}');
     whitespace();
     if (cursor !== line.length || seen.size !== allowed.size)
-      throw new RangeError('Ungültige Transkriptmetadaten.');
+      throw new RangeError(operationText('operation.invalid_transcript_metadata'));
   } catch {
-    throw new RangeError('Ungültige Transkriptmetadaten.');
+    throw new RangeError(operationText('operation.invalid_transcript_metadata'));
   }
   return result;
 }
@@ -258,15 +259,15 @@ export function rememberPreparedTranscript(file: File, entries: readonly Transcr
 export async function readTranscriptFile(file: File): Promise<TranscriptImport[]> {
   const cached = prepared.get(file);
   if (cached) return [...cached];
-  if (!isTranscriptFile(file)) throw new RangeError('Nicht unterstütztes Transkriptformat.');
-  if (file.size > maximumImportBytes) throw new RangeError('Transkriptdatei zu groß.');
+  if (!isTranscriptFile(file)) throw new RangeError(operationText('operation.unsupported_transcript_format'));
+  if (file.size > maximumImportBytes) throw new RangeError(operationText('operation.transcript_file_too_large'));
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
   } catch {
-    throw new RangeError('Die Transkriptdatei ist nicht als UTF-8 lesbar.');
+    throw new RangeError(operationText('operation.the_transcript_file_is_not_readable_as_utf_8'));
   }
   const imports = parseTranscriptImport(text, file.name);
-  if (!imports.length) throw new RangeError('Keine Transkriptblöcke gefunden.');
+  if (!imports.length) throw new RangeError(operationText('operation.no_transcript_blocks_found'));
   return imports;
 }

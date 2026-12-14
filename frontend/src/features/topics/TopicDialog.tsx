@@ -1,3 +1,5 @@
+import { formatUi } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useRef, useState } from 'react';
 import type { Topic, TopicId } from './topic.types';
 import { canMoveTopic, topicPath } from './topicUtils';
@@ -27,6 +29,7 @@ export function TopicDialog({
   onCancel,
   onSubmit,
 }: TopicDialogProps) {
+  const { t, language } = useLocale();
   const topic = 'id' in dialog ? topics.find((item) => item.id === dialog.id) : undefined;
   const [value, setValue] = useState(
     dialog.kind === 'documents'
@@ -57,16 +60,21 @@ export function TopicDialog({
 
   const title =
     dialog.kind === 'documents'
-      ? `${dialog.ids.length} ${dialog.ids.length === 1 ? 'Dokument' : 'Dokumente'} verschieben nach …`
+      ? formatUi(t('workspace.move_documents'), {
+          count: dialog.ids.length,
+          documents: t(dialog.ids.length === 1 ? 'workspace.document' : 'workspace.documents'),
+        })
       : dialog.kind === 'new'
         ? dialog.parentId
-          ? `Neues Unterthema in „${topics.find((item) => item.id === dialog.parentId)?.name}“`
-          : 'Neues Thema'
+          ? formatUi(t('workspace.new_subtopic_in'), {
+              name: topics.find((item) => item.id === dialog.parentId)?.name ?? '',
+            })
+          : t('workspace.new_topic')
         : dialog.kind === 'rename'
-          ? 'Thema umbenennen'
+          ? t('workspace.rename_topic')
           : dialog.kind === 'delete'
-            ? 'Thema löschen'
-            : `„${topic?.name}“ verschieben`;
+            ? t('workspace.delete_topic')
+            : formatUi(t('workspace.move_topic_named'), { name: topic?.name ?? '' });
   return (
     <div
       className={styles.backdrop}
@@ -109,7 +117,7 @@ export function TopicDialog({
       >
         <h2 id="topic-dialog-title">{title}</h2>
         {dialog.kind === 'delete' ? (
-          <p>{deleteReason ?? `„${topic?.name}“ löschen?`}</p>
+          <p>{deleteReason ?? formatUi(t('workspace.delete_topic_named'), { name: topic?.name ?? '' })}</p>
         ) : (
           <form
             id="topic-form"
@@ -120,18 +128,22 @@ export function TopicDialog({
           >
             {dialog.kind === 'move' || dialog.kind === 'documents' ? (
               <>
-                <label htmlFor="topic-target">Zielthema</label>
+                <label htmlFor="topic-target">{t('workspace.target_topic')}</label>
                 <select
                   id="topic-target"
                   disabled={busy}
                   value={value}
                   onChange={(event) => setValue(event.target.value)}
                 >
-                  {dialog.kind === 'move' && <option value="">Oberste Ebene</option>}
+                  {dialog.kind === 'move' && <option value="">{t('workspace.top_level')}</option>}
                   {validTargets.map((item) => (
                     <option key={item.id} value={item.id}>
                       {topicPath(topics, item.id)
-                        .map((part) => part.name)
+                        .map((part) =>
+                          part.systemKey === 'UNASSIGNED' && language === 'en'
+                            ? t('workspace.unassigned')
+                            : part.name,
+                        )
                         .join(' / ')}
                     </option>
                   ))}
@@ -139,7 +151,7 @@ export function TopicDialog({
               </>
             ) : (
               <>
-                <label htmlFor="topic-name">Name</label>
+                <label htmlFor="topic-name">{t('workspace.name')}</label>
                 <input
                   id="topic-name"
                   disabled={busy}
@@ -153,7 +165,7 @@ export function TopicDialog({
         {error && <p role="alert">{error}</p>}
         <div className={styles.actions}>
           <button type="button" onClick={onCancel} disabled={busy}>
-            Abbrechen
+            {t('workspace.cancel')}
           </button>
           <button
             className={dialog.kind === 'delete' ? styles.danger : styles.primary}
@@ -167,9 +179,9 @@ export function TopicDialog({
             }
           >
             {dialog.kind === 'delete'
-              ? 'Löschen'
+              ? t('workspace.delete')
               : dialog.kind === 'move' || dialog.kind === 'documents'
-                ? 'Verschieben'
+                ? t('workspace.move')
                 : 'OK'}
           </button>
         </div>

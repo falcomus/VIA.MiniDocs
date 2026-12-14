@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 import { openPdf } from './pdfDocument';
 
 const cache = new WeakMap<Blob, string>();
@@ -45,7 +46,7 @@ export function requestPdfThumbnail(
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
       const context = canvas.getContext('2d');
-      if (!context) throw new Error('Keine Zeichenfläche verfügbar');
+      if (!context) throw new Error(operationText('operation.no_canvas_available'));
       const render = page.render({ canvasContext: context, canvas, viewport });
       cancelRender = () => render.cancel();
       await render.promise;

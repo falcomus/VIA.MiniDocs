@@ -1,3 +1,5 @@
+import { formatUi } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Document, Page } from 'react-pdf';
 import '../pdf/pdfDocument';
@@ -20,6 +22,7 @@ function BufferedPage({
   readonly zoom: number;
   readonly onRatio: (number: number, ratio: number) => void;
 }) {
+  const { t } = useLocale();
   const target = { width, zoom };
   const key = sizeKey(target);
   const targetKey = useRef(key);
@@ -60,13 +63,13 @@ function BufferedPage({
               onLoadError={() => {
                 if (targetKey.current === itemKey) setFailed(true);
               }}
-              loading={<p>PDF-Seite wird geladen …</p>}
-              error={<p role="alert">PDF-Seite konnte nicht dargestellt werden.</p>}
+              loading={<p>{t('viewer.loading_pdf_page')}</p>}
+              error={<p role="alert">{t('viewer.the_pdf_page_could_not_be_displayed')}</p>}
             />
           </div>
         );
       })}
-      {previous && failed && <p role="alert">PDF-Seite konnte nicht dargestellt werden.</p>}
+      {previous && failed && <p role="alert">{t('viewer.the_pdf_page_could_not_be_displayed')}</p>}
     </div>
   );
 }
@@ -88,6 +91,7 @@ export function ContinuousPdfRenderer({
   readonly onLoaded: (blob: Blob, pages: number) => void;
   readonly onVisiblePage: (page: number) => void;
 }) {
+  const { t } = useLocale();
   const pane = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLElement | null>(null);
   const activePage = useRef(page);
@@ -199,11 +203,11 @@ export function ContinuousPdfRenderer({
   const width = size.height > 0 ? Math.min(size.width, Math.floor(size.height * 0.8)) : size.width;
   const fallbackRatio = ratios[1] ?? 0.8;
   return (
-    <div ref={pane} className={styles.pane} aria-label="PDF-Dokument">
+    <div ref={pane} className={styles.pane} aria-label={t('viewer.pdf_document')}>
       <Document
         file={blob}
-        loading={<p role="status">PDF wird geladen …</p>}
-        error={<p role="alert">PDF konnte nicht geladen werden.</p>}
+        loading={<p role="status">{t('viewer.loading_pdf')}</p>}
+        error={<p role="alert">{t('viewer.the_pdf_could_not_be_loaded')}</p>}
         onLoadSuccess={({ numPages }) => {
           setCount(numPages);
           setDocumentReady(true);
@@ -232,7 +236,7 @@ export function ContinuousPdfRenderer({
                   />
                 ) : (
                   <span className={styles.placeholder}>
-                    Seite {number} wird bei Bedarf geladen.
+                    {formatUi(t('viewer.page_lazy'), { page: number })}
                   </span>
                 )}
               </div>

@@ -1,7 +1,9 @@
+import { formatUi } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../../components/Icon';
-import { trashActionLimit, trashLimitMessage } from './trashPolicy';
+import { trashActionLimit } from './trashPolicy';
 import styles from './TrashPanel.module.css';
 
 export interface TrashRow {
@@ -45,6 +47,7 @@ export function TrashView({
   onStatus?: () => void;
   onReload?: () => void;
 }) {
+  const { t } = useLocale();
   const dialog = useRef<HTMLDivElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -67,26 +70,26 @@ export function TrashView({
   const recoveryCount = rows?.filter((row) => row.recoveryOnly).length ?? 0;
   const documentCount = (rows?.length ?? 0) - recoveryCount;
   const recoveryLabel =
-    recoveryCount === 1 ? '1 ungeklärter Löschvorgang' : `${recoveryCount} ungeklärte Löschvorgänge`;
+    recoveryCount === 1 ? t('imports.one_unconfirmed_delete') : formatUi(t('imports.unconfirmed_deletes'), { count: recoveryCount });
   return (
-    <section aria-label="Papierkorb" className={styles.panel}>
+    <section aria-label={t('workspace.trash')} className={styles.panel}>
       <header className={styles.header}>
         <h1>
-          <Icon name="trash" className={styles.headingIcon} /> Papierkorb
+          <Icon name="trash" className={styles.headingIcon} />{' '}{t('workspace.trash')}
         </h1>
         <button ref={backButton} type="button" disabled={busy} onClick={onClose}>
-          Zurück zu Dokumenten
+          {t('imports.back_to_documents')}
         </button>
       </header>
       <p className={styles.intro}>
-        Dokumente bleiben bis zur ausdrücklichen endgültigen Löschung erhalten.
+        {t('imports.documents_are_retained_until_explicitly_deleted_permanently')}
       </p>
       {error && (
         <p role="alert" className={styles.error}>
           {error}{' '}
           {onReload && (
             <button type="button" disabled={blocked} onClick={onReload}>
-              Neu laden
+              {t('workspace.reload')}
             </button>
           )}
         </p>
@@ -96,27 +99,25 @@ export function TrashView({
           {notice}
         </p>
       )}
-      {tooMany && <p role="alert">{trashLimitMessage}</p>}
+      {tooMany && <p role="alert">{formatUi(t('workspace.selection_limit'), { count: trashActionLimit })}</p>}
       {!loading && !tooMany && selected.length > 0 && eligibleCount !== selected.length && (
         <p role="status">
-          {eligibleCount} von {selected.length} ausgewählten Dokumenten können wiederhergestellt
-          oder endgültig gelöscht werden.
+          {formatUi(t('imports.eligible_documents'), { eligible: eligibleCount, selected: selected.length })}
         </p>
       )}
-      {loading && <p role="status">Papierkorb wird aktualisiert …</p>}
+      {loading && <p role="status">{t('imports.updating_trash')}</p>}
       {!loading && rows && (
         <p role="status">
-          {documentCount} Dokument{documentCount === 1 ? '' : 'e'} im Papierkorb ·{' '}
-          {selected.length} ausgewählt
-          {recoveryCount > 0 && ` · ${recoveryLabel} ohne Dokument`}
+          {formatUi(t(documentCount === 1 ? 'imports.trash_document_count_one' : 'imports.trash_document_count_many'), { count: documentCount, selected: selected.length })}
+          {recoveryCount > 0 && formatUi(t('imports.recovery_without_document'), { label: recoveryLabel })}
         </p>
       )}
       {!rows ? (
-        !loading && <p role="status">Papierkorb konnte nicht geladen werden.</p>
+        !loading && <p role="status">{t('imports.could_not_load_trash')}</p>
       ) : !rows.length ? (
         !loading && (
           <p role="status" className={styles.empty}>
-            <Icon name="check" className={styles.successIcon} /> Der Papierkorb ist leer.
+            <Icon name="check" className={styles.successIcon} />{' '}{t('imports.the_trash_is_empty')}
           </p>
         )
       ) : (
@@ -127,10 +128,10 @@ export function TrashView({
               disabled={blocked}
               onClick={() => onSelect(rows.map(({ id }) => id))}
             >
-              <Icon name="check" /> Alle auswählen
+              <Icon name="check" />{' '}{t('workspace.select_all')}
             </button>
             <button type="button" disabled={disabled} onClick={onRestore}>
-              <Icon name="check" className={styles.successIcon} /> Wiederherstellen
+              <Icon name="check" className={styles.successIcon} />{' '}{t('imports.restore')}
             </button>
             {onStatus && (
               <button
@@ -138,7 +139,7 @@ export function TrashView({
                 disabled={blocked || tooMany || !selected.length}
                 onClick={onStatus}
               >
-                <Icon name="search" /> Löschstatus prüfen
+                <Icon name="search" />{' '}{t('imports.check_deletion_status')}
               </button>
             )}
             <button
@@ -148,7 +149,7 @@ export function TrashView({
               disabled={disabled}
               onClick={() => onConfirm(true)}
             >
-              <Icon name="trash" /> Endgültig löschen
+              <Icon name="trash" />{' '}{t('viewer.delete_permanently')}
             </button>
           </div>
           <ul className={styles.list}>
@@ -223,13 +224,13 @@ export function TrashView({
                 <span className={styles.warningIcon}>
                   <Icon name="trash" />
                 </span>
-                <h2 id="purge-title">Endgültig löschen?</h2>
+                <h2 id="purge-title">{t('imports.delete_permanently_question')}</h2>
               </div>
               <p id="purge-description" className={styles.dialogDescription}>
                 {eligibleCount === 1
-                  ? 'Das ausgewählte Dokument wird dauerhaft gelöscht und kann nicht wiederhergestellt werden.'
-                  : `${eligibleCount} ausgewählte Dokumente werden einzeln dauerhaft gelöscht und können nicht wiederhergestellt werden.`}
-                <strong>Diese Aktion ist unwiderruflich.</strong>
+                  ? t('imports.the_selected_document_will_be_permanently_deleted_and_cannot_be_restored')
+                  : formatUi(t('imports.purge_many'), { count: eligibleCount })}
+                <strong>{t('imports.this_action_cannot_be_undone')}</strong>
               </p>
               <div className={`${styles.actions} ${styles.dialogActions}`}>
                 <button
@@ -238,7 +239,7 @@ export function TrashView({
                   disabled={busy}
                   onClick={() => onConfirm(false)}
                 >
-                  Abbrechen
+                  {t('workspace.cancel')}
                 </button>
                 <button
                   className={styles.destructive}
@@ -246,7 +247,7 @@ export function TrashView({
                   disabled={disabled}
                   onClick={onPurge}
                 >
-                  <Icon name="trash" /> Endgültig löschen
+                  <Icon name="trash" />{' '}{t('viewer.delete_permanently')}
                 </button>
               </div>
             </div>

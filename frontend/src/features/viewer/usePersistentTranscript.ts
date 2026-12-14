@@ -1,6 +1,8 @@
+import { useLocale } from '../localization/useLocale';
+import { formatUi, type MessageKey } from '../localization/messages';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { components } from '../../../../backend/contracts/fixture.generated';
-import { ApiError, errorMessage } from '../auth/api';
+import { ApiError, errorMessageKey } from '../auth/api';
 import type { ApiClient } from '../auth/api';
 import type { DocumentSummary } from '../documents/document.types';
 import { applyTranscriptOperation } from '../documents/transcriptOperations';
@@ -41,6 +43,7 @@ export function usePersistentTranscript(
   document: DocumentSummary | undefined,
   onChanged?: () => void,
 ) {
+  const { t } = useLocale();
   const [attempt, setAttempt] = useState(0);
   const api = source?.api;
   const session = source?.session;
@@ -52,8 +55,10 @@ export function usePersistentTranscript(
     etag: string;
     drafts: Drafts;
     busy: boolean;
-    error: string;
-    notice: string;
+    error: MessageKey | '';
+    uncertain?: boolean;
+    notice: MessageKey | '';
+    replacementCount?: ReplaceResult['replacements'];
   };
   const [stored, setStored] = useState<State | null>(null);
   const request = useRef<{ scope: typeof scope; signal: AbortSignal } | null>(null);
@@ -84,13 +89,13 @@ export function usePersistentTranscript(
         } catch {
           setStored({
             ...base,
-            error: 'Das Transkript besitzt keine gültige Version. Bitte neu laden.',
+            error: 'viewer.transcript_version_invalid',
           });
         }
       },
       (failure: unknown) => {
         if (signal.aborted) return;
-        setStored({ ...base, error: errorMessage(failure) });
+        setStored({ ...base, error: errorMessageKey(failure) });
         if (failure instanceof ApiError && (failure.status === 401 || failure.code === 'forbidden'))
           onSessionChanged?.();
       },
@@ -175,7 +180,8 @@ export function usePersistentTranscript(
           ...next,
           transcript: data.transcript,
           etag: version(response),
-          notice: `${data.replacements} Stelle(n) ersetzt und gespeichert.`,
+          notice: 'viewer.transcript_replaced_saved',
+          replacementCount: data.replacements,
         };
       } else {
         for (const [page, text] of state.drafts) {
@@ -193,15 +199,14 @@ export function usePersistentTranscript(
           next = { ...next, transcript: data, etag, drafts: remaining };
           setStored(next);
         }
-        next = { ...next, notice: 'Transkript gespeichert.' };
+        next = { ...next, notice: 'viewer.transcript_saved' };
       }
     } catch (failure) {
       if (signal.aborted) return;
       next = {
         ...next,
-        error:
-          errorMessage(failure) +
-          ' Nicht bestätigte Änderungen bleiben im Entwurf. Bitte vor einem erneuten Schreibversuch den Serverstand prüfen.',
+        error: errorMessageKey(failure),
+        uncertain: true,
       };
       if (failure instanceof ApiError && (failure.status === 401 || failure.code === 'forbidden'))
         onSessionChanged?.();
@@ -232,15 +237,15 @@ export function usePersistentTranscript(
     canSave,
     dirty,
     busy,
-    error: state?.error ?? '',
-    notice: state?.notice ?? '',
+    error: state?.error ? t(state.error) + (state.uncertain ? ' ' + t('viewer.transcript_uncertain') : '') : '',
+    notice: state?.notice ? formatUi(t(state.notice), { count: state.replacementCount ?? 0 }) : '',
     edit,
     save: () => void write(),
     reload: () => {
       if (writing.current === scope || busy) return;
       if (
         dirty &&
-        !window.confirm('Nicht gespeicherte Transkriptänderungen verwerfen und Serverstand laden?')
+        !window.confirm(t('viewer.transcript_reload_confirm'))
       )
         return;
       setAttempt((value) => value + 1);

@@ -1,3 +1,5 @@
+import { formatUi, type MessageKey } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DocumentSummary } from '../documents/document.types';
 import { findTranscriptMatches, countReplaceMatches } from '../documents/transcriptOperations';
@@ -27,11 +29,12 @@ export function TranscriptPane({
     readonly onChange: (checked: boolean) => void;
   };
 }) {
+  const { t } = useLocale();
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
   const [cursor, setCursor] = useState(-1);
   const [selection, setSelection] = useState<TranscriptMatch | null>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ key: MessageKey; count?: number } | null>(null);
   const fallbackInput = useRef<HTMLTextAreaElement>(null);
   const input = editorRef ?? fallbackInput;
   const matches = useMemo(() => findTranscriptMatches(document, query), [document, query]);
@@ -73,55 +76,55 @@ export function TranscriptPane({
     onEdit({ kind: 'replace-one', match, query, replacement });
     setSelection(null);
     setCursor(-1);
-    if (!persistent) setNotice('Treffer ersetzt, sofern sich der Text geändert hat.');
+    if (!persistent) setNotice({ key: 'viewer.match_replaced_if_the_text_changed' });
   }
   function replaceAll() {
     if (editDisabled || persistent?.dirty) return;
     const count = countReplaceMatches(document, query);
     if (!count) {
-      setNotice('Keine wörtlichen Treffer zum Ersetzen.');
+      setNotice({ key: 'viewer.no_exact_matches_to_replace' });
       return;
     }
     input.current?.focus();
     onEdit({ kind: 'replace-all', query, replacement });
     setSelection(null);
     setCursor(-1);
-    if (!persistent) setNotice(`${count} ${count === 1 ? 'Stelle' : 'Stellen'} ersetzt.`);
+    if (!persistent) setNotice({ key: count === 1 ? 'viewer.replace_count_one' : 'viewer.replace_count_many', count });
   }
   return (
-    <section className={styles.pane} aria-label="Transkript">
+    <section className={styles.pane} aria-label={t('workspace.transcript')}>
       <header className={styles.heading}>
-        <h2>Transkript · Seite {page}</h2>
+        <h2>{formatUi(t('viewer.transcript_page_heading'), { page })}</h2>
         <span>
           {document.transcript
             ? document.transcript.edited
               ? persistent
-                ? 'Bearbeitet'
-                : 'Bearbeitet · nur in dieser Sitzung'
-              : 'Vorhanden'
+                ? t('viewer.edited')
+                : t('viewer.edited_this_session_only')
+              : t('viewer.available')
             : persistent && document.transcript === undefined
-              ? 'Transkriptstatus noch nicht geladen'
-              : 'Noch kein Transkript'}
+              ? t('workspace.transcript_status_not_loaded_yet')
+              : t('workspace.no_transcript_yet')}
         </span>
       </header>
       <div className={styles.search}>
-        <div className={styles.group} role="group" aria-label="Transkript durchsuchen">
+        <div className={styles.group} role="group" aria-label={t('viewer.search_transcript')}>
           <input
             value={query}
-            aria-label="Suchen"
-            placeholder="Suchen"
+            aria-label={t('viewer.search')}
+            placeholder={t('viewer.search')}
             aria-describedby="transcript-search-help"
             onChange={(event) => {
               setQuery(event.target.value);
               setCursor(-1);
               setSelection(null);
-              setNotice('');
+              setNotice(null);
             }}
           />
           <button
             className={styles.iconButton}
-            aria-label="Vorheriger Treffer"
-            title="Vorheriger Treffer"
+            aria-label={t('viewer.previous_match')}
+            title={t('viewer.previous_match')}
             disabled={!matches.length}
             onClick={() => go(-1)}
           >
@@ -129,40 +132,40 @@ export function TranscriptPane({
           </button>
           <button
             className={styles.iconButton}
-            aria-label="Nächster Treffer"
-            title="Nächster Treffer"
+            aria-label={t('viewer.next_match')}
+            title={t('viewer.next_match')}
             disabled={!matches.length}
             onClick={() => go(1)}
           >
             <Icon name="chevron" />
           </button>
-          {query && <span className={styles.count}>{matches.length} Treffer</span>}
+          {query && <span className={styles.count}>{matches.length}{' '}{t('viewer.matches')}</span>}
         </div>
         <div
           className={`${styles.group} ${styles.replaceGroup}`}
           role="group"
-          aria-label="Transkript ersetzen"
+          aria-label={t('viewer.replace_transcript_text')}
         >
           <input
-            aria-label="Ersetzen durch"
-            placeholder="Ersetzen durch"
+            aria-label={t('viewer.replace_with')}
+            placeholder={t('viewer.replace_with')}
             value={replacement}
             onChange={(event) => setReplacement(event.target.value)}
           />
           <button disabled={!matches.length || editDisabled} onClick={replaceOne}>
-            Ersetzen
+            {t('viewer.replace')}
           </button>
           <button
             disabled={!matches.length || editDisabled || persistent?.dirty}
             onClick={replaceAll}
           >
-            Alle ersetzen
+            {t('viewer.replace_all')}
           </button>
         </div>
         {persistent && (
-          <div className={styles.group} role="group" aria-label="Transkript speichern">
+          <div className={styles.group} role="group" aria-label={t('viewer.save_transcript')}>
             <button type="button" disabled={persistent.busy} onClick={persistent.reload}>
-              Neu laden
+              {t('workspace.reload')}
             </button>
             <button
               className={styles.saveButton}
@@ -170,7 +173,7 @@ export function TranscriptPane({
               disabled={!persistent.canSave}
               onClick={persistent.save}
             >
-              Speichern
+              {t('viewer.save')}
             </button>
           </div>
         )}
@@ -181,39 +184,38 @@ export function TranscriptPane({
               checked={syncControl.checked}
               onChange={(event) => syncControl.onChange(event.target.checked)}
             />
-            Synchron scrollen
+            {t('viewer.synchronize_scrolling')}
           </label>
         )}
       </div>
       <span className={styles.srOnly} id="transcript-search-help">
-        Die Suche ignoriert Akzente; „Alle ersetzen“ beachtet sie.
+        {t('viewer.search_ignores_accents_replace_all_respects_them')}
       </span>
       <span role="status" className={styles.notice}>
-        {notice}
+        {notice && formatUi(t(notice.key), { count: notice.count ?? 0 })}
       </span>
       {persistent && (
         <p role={persistent.error ? 'alert' : 'status'}>
           {persistent.error ||
             (persistent.busy
-              ? 'Transkript wird gespeichert …'
+              ? t('viewer.saving_transcript')
               : persistent.dirty
-                ? 'Nicht gespeicherte Änderungen – bitte speichern oder neu laden.'
+                ? t('viewer.unsaved_changes_please_save_or_reload')
                 : persistent.ready
-                  ? persistent.notice || 'Serverstand geladen.'
-                  : 'Transkript wird geladen …')}
+                  ? persistent.notice || t('viewer.server_version_loaded')
+                  : t('viewer.loading_transcript'))}
         </p>
       )}
       {persistent &&
         Array.from(persistent.drafts ?? [])
           .filter(([number]) => number > (document.pages ?? 1))
           .map(([number, text]) => (
-            <section key={number} className={styles.card} aria-label={`Entwurf Seite ${number}`}>
+            <section key={number} className={styles.card} aria-label={formatUi(t('viewer.draft_page'), { page: number })}>
               <p>
-                Seite {number} ist im aktuellen PDF nicht verfügbar. Bitte sichere den Entwurf durch
-                Kopieren.
+                {formatUi(t('viewer.draft_missing_page'), { page: number })}
               </p>
               <textarea
-                aria-label={`Nicht gespeicherter Entwurf Seite ${number}`}
+                aria-label={formatUi(t('viewer.unsaved_draft_page'), { page: number })}
                 value={text}
                 readOnly
               />
@@ -228,7 +230,7 @@ export function TranscriptPane({
               key={number}
               ref={number === page ? activeCard : undefined}
               className={`${styles.card} ${number === page ? styles.active : ''}`}
-              aria-label={`Transkriptkarte Seite ${number}`}
+              aria-label={formatUi(t('viewer.transcript_card'), { page: number })}
             >
               <div className={styles.cardHeader}>
                 <button
@@ -236,16 +238,16 @@ export function TranscriptPane({
                   onClick={() => onPageChange(number)}
                   aria-current={number === page ? 'true' : undefined}
                 >
-                  Seite {number}
+                  {formatUi(t('viewer.page_number'), { page: number })}
                 </button>
-                <span>{text.length} Zeichen</span>
+                <span>{formatUi(t('viewer.character_count'), { count: text.length })}</span>
               </div>
               <textarea
                 ref={number === page ? input : undefined}
-                aria-label={`Transkript Seite ${number}`}
+                aria-label={formatUi(t('viewer.transcript_page'), { page: number })}
                 value={text}
                 rows={Math.min(12, Math.max(3, text.split('\n').length + 1))}
-                placeholder="Noch kein Transkript"
+                placeholder={t('workspace.no_transcript_yet')}
                 onFocus={() => {
                   if (number !== page) onPageChange(number);
                 }}
@@ -262,7 +264,7 @@ export function TranscriptPane({
         })}
       </div>
       {!persistent && (
-        <p>Änderungen gelten sofort im Arbeitsspeicher und gehen beim Neuladen verloren.</p>
+        <p>{t('viewer.changes_take_effect_in_memory_immediately_and_are_lost_on_reload')}</p>
       )}
     </section>
   );

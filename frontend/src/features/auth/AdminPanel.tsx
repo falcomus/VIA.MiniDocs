@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, errorMessage } from './api';
+import { ApiError, errorMessageKey } from './api';
+import { useLocale } from '../localization/useLocale';
+import type { MessageKey } from '../localization/messages';
 import type {
   ApiClient,
   Invite,
@@ -13,13 +15,13 @@ import type { components } from '../../../../backend/contracts/fixture.generated
 import { Icon } from '../../components/Icon';
 import styles from './AuthApp.module.css';
 
-const stateLabel: Record<Provisioning['state'], string> = {
-  pending_invitation: 'Einrichtung ausstehend',
-  ready: 'Bereit zur Verarbeitung',
-  registering: 'Registrierung läuft',
-  recovery_required: 'Überprüfung erforderlich',
-  active: 'Technisch aktiv',
-  cancelled: 'Abgebrochen',
+const stateMessageKey: Record<Provisioning['state'], MessageKey> = {
+  pending_invitation: 'admin.statePending',
+  ready: 'admin.stateReady',
+  registering: 'admin.stateRegistering',
+  recovery_required: 'admin.stateRecovery',
+  active: 'admin.stateActive',
+  cancelled: 'admin.stateCancelled',
 };
 
 type ProvisioningPage = components['schemas']['PageOfProvisioning'];
@@ -59,13 +61,14 @@ function mergeProvisioningPage(
 
 /** The token and its copy status exist only for the current one-time display. */
 function InvitationToken({ token, onClose }: { token: string; onClose: () => void }) {
-  const [copyStatus, setCopyStatus] = useState('');
+  const { t } = useLocale();
+  const [copyStatus, setCopyStatus] = useState<MessageKey | ''>('');
   async function copy() {
     try {
       await navigator.clipboard.writeText(token);
-      setCopyStatus('Token kopiert.');
+      setCopyStatus('admin.tokenCopied');
     } catch {
-      setCopyStatus('Kopieren nicht möglich. Bitte den vollständigen Text markieren und kopieren.');
+      setCopyStatus('admin.copyFailed');
     }
   }
   async function copyLink() {
@@ -73,28 +76,28 @@ function InvitationToken({ token, onClose }: { token: string; onClose: () => voi
     link.hash = '/register?' + new URLSearchParams({ invite: token });
     try {
       await navigator.clipboard.writeText(link.href);
-      setCopyStatus('Einladungslink kopiert.');
+      setCopyStatus('admin.linkCopied');
     } catch {
-      setCopyStatus('Einladungslink konnte nicht kopiert werden. Versuche es erneut.');
+      setCopyStatus('admin.linkCopyFailed');
     }
   }
   return (
     <div className={styles.tokenPanel}>
-      <strong>Einmaliges Einladungstoken</strong>
-      <p className={styles.hint}>Wird nur jetzt angezeigt. Kopiere es und bewahre es sicher auf.</p>
+      <strong>{t('admin.oneTimeToken')}</strong>
+      <p className={styles.hint}>{t('admin.tokenHint')}</p>
       <output className={styles.token}>{token}</output>
       <div className={styles.actions}>
         <button type="button" onClick={() => void copy()}>
-          Token kopieren
+          {t('admin.copyToken')}
         </button>
         <button type="button" onClick={() => void copyLink()}>
-          Einladungslink kopieren
+          {t('admin.copyLink')}
         </button>
         <button type="button" className={styles.primary} onClick={onClose}>
-          Schließen
+          {t('common.close')}
         </button>
       </div>
-      <span role="status">{copyStatus}</span>
+      <span role="status">{copyStatus && t(copyStatus)}</span>
     </div>
   );
 }
@@ -108,6 +111,7 @@ export function AdminPanel({
   onUnauthorized: () => void;
   onForbidden?: () => void;
 }) {
+  const { language, t } = useLocale();
   const [users, setUsers] = useState<components['schemas']['PageOfAdminUser'] | null>(null);
   const [invitations, setInvitations] = useState<components['schemas']['PageOfInvite'] | null>(
     null,
@@ -124,8 +128,8 @@ export function AdminPanel({
         showHistory ||
         (!item.revokedAt && !item.redeemedAt && new Date(item.expiresAt).getTime() > observedAt),
     ) ?? [];
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState<MessageKey | ''>('');
+  const [notice, setNotice] = useState<MessageKey | ''>('');
   const [busy, setBusy] = useState(false);
   const [workspace, setWorkspace] = useState('');
   const [technicalToken, setTechnicalToken] = useState('');
@@ -164,7 +168,7 @@ export function AdminPanel({
         mounted.current = false;
         scope.current.abort();
         onForbidden?.();
-      } else setError(errorMessage(failure));
+      } else setError(errorMessageKey(failure));
     },
     [onUnauthorized, onForbidden],
   );
@@ -360,7 +364,7 @@ export function AdminPanel({
       if (!mounted.current || statusRevisions.current.get(id) !== revision) return;
       // The reply describes the POST, even when a later observation arrived first.
       if (result.data.workspaceId === id) updateStatus(result.data, revision);
-      setNotice('Die Verarbeitung wurde angenommen. Der Abschluss steht noch aus.');
+      setNotice('admin.processingAccepted');
       scheduled = scheduleStatus(result.response, id, revision);
     } finally {
       if (!scheduled && statusRevisions.current.get(id) === revision)
@@ -369,33 +373,33 @@ export function AdminPanel({
   }
 
   return (
-    <section className={styles.adminLayout} aria-label="Administration">
-      <nav className={styles.adminNav} aria-label="Administrationsbereiche">
-        <h2>Administration</h2>
+    <section className={styles.adminLayout} aria-label={t('common.administration')}>
+      <nav className={styles.adminNav} aria-label={t('admin.sections')}>
+        <h2>{t('common.administration')}</h2>
         <a href="#admin-invitations">
-          <Icon name="tag" /> Einladungen
+          <Icon name="tag" /> {t('admin.invitations')}
         </a>
         <a href="#admin-users">
-          <Icon name="list" /> Benutzer
+          <Icon name="list" /> {t('admin.users')}
         </a>
         <a href="#admin-provisioning">
-          <Icon name="gear" /> Speichereinrichtung
+          <Icon name="gear" /> {t('admin.provisioning')}
         </a>
       </nav>
       <div className={styles.adminContent}>
         {error && (
           <p role="alert" className={styles.error}>
-            {error}
+            {t(error)}
           </p>
         )}
-        {notice && <p role="status">{notice}</p>}
+        {notice && <p role="status">{t(notice)}</p>}
         <section
           id="admin-invitations"
           className={styles.card}
           aria-labelledby="admin-invitations-heading"
         >
           <div className={styles.row}>
-            <h3 id="admin-invitations-heading">Einladungen</h3>
+            <h3 id="admin-invitations-heading">{t('admin.invitations')}</h3>
             <button
               className={styles.primary}
               disabled={busy}
@@ -409,13 +413,10 @@ export function AdminPanel({
                 })
               }
             >
-              <Icon name="plus" /> Einladung erstellen
+              <Icon name="plus" /> {t('admin.createInvitation')}
             </button>
           </div>
-          <p className={styles.hint}>
-            Einladungslink an den Kunden senden. Nach seiner Registrierung wird der Speicher
-            automatisch eingerichtet.
-          </p>
+          <p className={styles.hint}>{t('admin.inviteHint')}</p>
           {token && <InvitationToken key={token} token={token} onClose={() => setToken('')} />}
           <label className={styles.historyToggle}>
             <input
@@ -423,7 +424,7 @@ export function AdminPanel({
               checked={showHistory}
               onChange={(event) => setShowHistory(event.target.checked)}
             />
-            Auch erledigte und abgelaufene Einladungen anzeigen
+            {t('admin.showHistory')}
           </label>
           <ul className={styles.records}>
             {visibleInvitations.map((item) => (
@@ -432,12 +433,12 @@ export function AdminPanel({
                   <span>{item.id}</span>
                   <small>
                     {item.revokedAt
-                      ? 'Widerrufen'
+                      ? t('admin.revoked')
                       : item.redeemedAt
-                        ? 'Eingelöst'
+                        ? t('admin.redeemed')
                         : new Date(item.expiresAt).getTime() <= observedAt
-                          ? 'Abgelaufen'
-                          : `Gültig bis ${new Date(item.expiresAt).toLocaleString('de-DE')}`}
+                          ? t('admin.expired')
+                          : `${t('admin.validUntil')} ${new Date(item.expiresAt).toLocaleString(language === 'de' ? 'de-DE' : 'en-GB')}`}
                   </small>
                 </div>
                 {!item.revokedAt &&
@@ -452,34 +453,34 @@ export function AdminPanel({
                         })
                       }
                     >
-                      Widerrufen
+                      {t('admin.revoke')}
                     </button>
                   )}
               </li>
             ))}
           </ul>
           {invitations && visibleInvitations.length === 0 && (
-            <p>Keine Einladungen in dieser Ansicht.</p>
+            <p>{t('admin.noInvitations')}</p>
           )}
           {invitations?.nextCursor && (
             <button onClick={() => void load('invitations', invitations.nextCursor!)}>
-              Weitere Einladungen
+              {t('admin.moreInvitations')}
             </button>
           )}
         </section>
         <section id="admin-users" className={styles.card} aria-labelledby="admin-users-heading">
-          <h3 id="admin-users-heading">Benutzer</h3>
-          <p className={styles.hint}>
-            Das letzte aktive Administratorkonto kann nicht deaktiviert werden.
-          </p>
+          <h3 id="admin-users-heading">{t('admin.users')}</h3>
+          <p className={styles.hint}>{t('admin.lastAdmin')}</p>
           <ul className={styles.records}>
             {users?.items.map((user) => (
               <li key={user.id}>
                 <div className={styles.recordText}>
                   <span>{user.userName ?? user.id}</span>
                   <small>
-                    {user.isDisabled ? 'Deaktiviert' : 'Aktiv'} ·{' '}
-                    {user.accountKind === 'admin_only' ? 'Administrationskonto' : 'Benutzerkonto'}
+                    {user.isDisabled ? t('admin.disabled') : t('admin.active')} ·{' '}
+                    {user.accountKind === 'admin_only'
+                      ? t('admin.adminAccount')
+                      : t('admin.userAccount')}
                   </small>
                 </div>
                 <button
@@ -494,15 +495,17 @@ export function AdminPanel({
                     })
                   }
                 >
-                  {user.isDisabled ? 'Freigeben' : 'Deaktivieren'}
+                  {user.isDisabled ? t('admin.enable') : t('admin.disable')}
                 </button>
               </li>
             ))}
           </ul>
-          {users && users.items.length === 0 && <p>Keine Benutzer vorhanden.</p>}
-          <button onClick={() => void load('users')}>Benutzerliste aktualisieren</button>
+          {users && users.items.length === 0 && <p>{t('admin.noUsers')}</p>}
+          <button onClick={() => void load('users')}>{t('admin.refreshUsers')}</button>
           {users?.nextCursor && (
-            <button onClick={() => void load('users', users.nextCursor!)}>Weitere Benutzer</button>
+            <button onClick={() => void load('users', users.nextCursor!)}>
+              {t('admin.moreUsers')}
+            </button>
           )}
         </section>
         <section
@@ -510,10 +513,8 @@ export function AdminPanel({
           className={styles.card}
           aria-labelledby="admin-provisioning-heading"
         >
-          <h3 id="admin-provisioning-heading">Speichereinrichtung</h3>
-          <p className={styles.hint}>
-            Neue Kunden werden automatisch eingerichtet. Der Status wird regelmäßig aktualisiert.
-          </p>
+          <h3 id="admin-provisioning-heading">{t('admin.provisioning')}</h3>
+          <p className={styles.hint}>{t('admin.provisioningHint')}</p>
           <button
             type="button"
             aria-expanded={showTechnical}
@@ -525,7 +526,7 @@ export function AdminPanel({
               setConfirmed(false);
             }}
           >
-            {showTechnical ? 'Technische Optionen schließen' : 'Technische Optionen (Notfall)'}
+            {showTechnical ? t('admin.closeTechnical') : t('admin.technicalOptions')}
           </button>
           {showTechnical && (
             <form
@@ -537,11 +538,9 @@ export function AdminPanel({
                 void action(() => provision(workspace));
               }}
             >
-              <p className={styles.hint}>
-                Nur für kontrollierte Ausnahmefälle, nicht für die normale Kundeneinrichtung.
-              </p>
+              <p className={styles.hint}>{t('admin.exceptionHint')}</p>
               <label>
-                Benutzer auswählen
+                {t('admin.chooseUser')}
                 <select
                   value={selectedWorkspace ? workspace : ''}
                   onChange={(event) => {
@@ -551,7 +550,7 @@ export function AdminPanel({
                   }}
                   required
                 >
-                  <option value="">Bitte auswählen</option>
+                  <option value="">{t('admin.pleaseChoose')}</option>
                   {eligibleWorkspaces.map((item) => (
                     <option key={item.workspaceId} value={item.workspaceId}>
                       {item.userName ?? item.workspaceId}
@@ -560,7 +559,7 @@ export function AdminPanel({
                 </select>
               </label>
               <label>
-                Technische Einladung
+                {t('admin.technicalInvitation')}
                 <input
                   type="password"
                   autoComplete="off"
@@ -574,11 +573,11 @@ export function AdminPanel({
                 />
               </label>
               <p id="technical-invitation-hint" className={styles.hint}>
-                Die Einladung benötigt genau 64 Hexadezimalzeichen.
+                {t('admin.technicalHint')}
               </p>
               {technicalToken && !validTechnicalToken && (
                 <p role="alert" className={styles.error}>
-                  Die technische Einladung ist unvollständig oder ungültig.
+                  {t('admin.invalidTechnical')}
                 </p>
               )}
               <label className={styles.checkbox}>
@@ -588,7 +587,7 @@ export function AdminPanel({
                   onChange={(event) => setConfirmed(event.target.checked)}
                   required
                 />
-                Ich bestätige die Übergabe oder den Austausch der technischen Einladung.
+                {t('admin.confirmTechnical')}
               </label>
               <div className={styles.actions}>
                 <button
@@ -598,13 +597,13 @@ export function AdminPanel({
                     setConfirmed(false);
                   }}
                 >
-                  Eingabe verwerfen
+                  {t('admin.discardInput')}
                 </button>
                 <button
                   className={styles.primary}
                   disabled={busy || !confirmed || !selectedWorkspace || !validTechnicalToken}
                 >
-                  Einladung hinterlegen
+                  {t('admin.submitInvitation')}
                 </button>
               </div>
             </form>
@@ -613,14 +612,14 @@ export function AdminPanel({
             {provisioning?.items.map((item) => (
               <li key={item.workspaceId}>
                 <span className={styles.recordText}>
-                  {item.userName ?? item.workspaceId} · {stateLabel[item.state]}
+                  {item.userName ?? item.workspaceId} · {t(stateMessageKey[item.state])}
                 </span>
                 {item.state === 'ready' && (
                   <button
                     disabled={busy}
                     onClick={() => void action(() => provision(item.workspaceId, 'retry_if_safe'))}
                   >
-                    Verarbeitung bestätigen
+                    {t('admin.confirmProcessing')}
                   </button>
                 )}
                 {item.state === 'recovery_required' && (
@@ -628,21 +627,21 @@ export function AdminPanel({
                     disabled={busy}
                     onClick={() => void action(() => provision(item.workspaceId, 'verify'))}
                   >
-                    Überprüfung bestätigen
+                    {t('admin.confirmVerification')}
                   </button>
                 )}
               </li>
             ))}
           </ul>
           {provisioning && provisioning.items.length === 0 && (
-            <p>Keine Bereitstellungen vorhanden.</p>
+            <p>{t('admin.noProvisioning')}</p>
           )}
           {provisioning?.nextCursor && (
             <button onClick={() => void load('provisioning', provisioning.nextCursor!)}>
-              Weitere Bereitstellungen
+              {t('admin.moreProvisioning')}
             </button>
           )}
-          <button onClick={() => void load('provisioning')}>Status aktualisieren</button>
+          <button onClick={() => void load('provisioning')}>{t('admin.refreshStatus')}</button>
         </section>
       </div>
     </section>

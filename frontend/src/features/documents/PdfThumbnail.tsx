@@ -1,8 +1,10 @@
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useRef, useState } from 'react';
 import { requestPdfThumbnail } from '../pdf/pdfThumbnail';
 import styles from './DocumentSummary.module.css';
 
 export function PdfThumbnail({ blob }: { readonly blob: Blob }) {
+  const { t } = useLocale();
   const element = useRef<HTMLDivElement>(null);
   const [result, setResult] = useState<{ blob: Blob; url: string | null } | null>(null);
   useEffect(() => {
@@ -35,9 +37,9 @@ export function PdfThumbnail({ blob }: { readonly blob: Blob }) {
   return (
     <div ref={element} className={styles.pdfPreview}>
       {current ? (
-        <img src={current} alt="PDF-Vorschau, erste Seite" draggable={false} />
+        <img src={current} alt={t('workspace.pdf_preview_first_page')} draggable={false} />
       ) : (
-        <span>{current === null ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen …'}</span>
+        <span>{current === null ? t('workspace.preview_unavailable') : t('workspace.loading_preview')}</span>
       )}
     </div>
   );

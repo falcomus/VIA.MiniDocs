@@ -1,9 +1,11 @@
+import type { Language } from '../localization/language';
+import { translate, formatUi } from '../localization/messages';
 import { localTranscriptId, type ImportStatus } from './importResult';
 import { applyTranscriptOperation } from './transcriptOperations';
 import type { TranscriptOperation } from './transcriptOperations';
 import { setDocumentTags } from './tagOperations';
 import { canChangeMetadata, type DocumentMetadataChange } from './documentMetadata';
-import { trashActionLimit, trashLimitMessage } from './trashPolicy';
+import { trashActionLimit } from './trashPolicy';
 import { documentBatchError } from './documentBatchPolicy';
 import type { DocumentSummary } from './document.types';
 import type { Topic } from '../topics/topic.types';
@@ -189,6 +191,7 @@ function autoAssignUniquePending(
   state: DocumentState,
   tags: readonly TagDefinition[],
   names?: ReadonlySet<string>,
+  language: Language = 'de',
 ): DocumentState {
   const pending = state.pendingTranscripts ?? [];
   if (!pending.length) return state;
@@ -224,7 +227,7 @@ function autoAssignUniquePending(
       item === document ? applyTranscriptImport(item, entry, catalogue) : item,
     );
     const id = localTranscriptId(entry);
-    if (id) statuses.set(id, { status: 'success', reason: 'Eindeutig zugeordnet.' });
+    if (id) statuses.set(id, { status: 'success', reason: translate(language, 'operation.unambiguously_assigned') });
     assigned++;
   }
   return {
@@ -234,7 +237,7 @@ function autoAssignUniquePending(
     pendingTranscripts: remaining,
     transcriptImportStatuses: statuses,
     pendingNotice: assigned
-      ? `${assigned} Transkript${assigned === 1 ? '' : 'e'} eindeutig zugeordnet.`
+      ? formatUi(translate(language, assigned === 1 ? 'operation.auto_assign_one' : 'operation.auto_assign_many'), { count: assigned })
       : state.pendingNotice,
   };
 }
@@ -252,10 +255,14 @@ function transcriptStatus(
 }
 
 /** Move and its per-document undo snapshot are committed atomically against current reducer data. */
-export function documentReducer(state: DocumentState, action: DocumentAction): DocumentState {
+export function documentReducer(
+  state: DocumentState,
+  action: DocumentAction,
+  language: Language = 'de',
+): DocumentState {
   switch (action.type) {
     case 'demo-trash': {
-      if (action.ids.length > trashActionLimit) return { ...state, message: trashLimitMessage };
+      if (action.ids.length > trashActionLimit) return { ...state, message: documentBatchError(action.ids.length, language) };
       const ids = new Set(action.ids);
       const moved = state.documents.filter(({ id }) => ids.has(id));
       if (!moved.length) return state;
@@ -270,8 +277,8 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
         undo: undo.size ? undo : null,
         message:
           moved.length === 1
-            ? '1 Dokument im Papierkorb.'
-            : `${moved.length} Dokumente im Papierkorb.`,
+            ? translate(language, 'operation.1_document_in_the_trash')
+            : formatUi(translate(language, 'operation.count_documents_in_the_trash'), { count: moved.length }),
       };
     }
     case 'demo-restore':
@@ -279,7 +286,7 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
       const trashed = state.trashed ?? [];
       const ids = new Set(action.ids);
       const affected = trashed.filter(({ id }) => ids.has(id));
-      if (action.ids.length > trashActionLimit) return { ...state, message: trashLimitMessage };
+      if (action.ids.length > trashActionLimit) return { ...state, message: documentBatchError(action.ids.length, language) };
       if (!affected.length) return state;
       return {
         ...state,
@@ -320,7 +327,7 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
           if (transcriptId)
             statuses.set(transcriptId, {
               status: 'success',
-              reason: 'PDF und Transkript aus demselben ZIP eindeutig zugeordnet.',
+              reason: translate(language, 'operation.pdf_and_transcript_from_the_same_zip_unambiguously_assigned'),
             });
           assigned++;
         } else {
@@ -331,7 +338,7 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
               statuses.set(transcriptId, {
                 status: 'pending',
                 reason:
-                  'Archivzuordnung nicht sicher möglich. Bitte PDF und Transkriptseiten prüfen.',
+                  translate(language, 'operation.the_archive_assignment_cannot_be_made_safely_check_the_pdf_and_transcript_pages'),
               });
           }
         }
@@ -343,7 +350,7 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
           documents: [...state.documents, ...fresh.values()],
           transcriptImportStatuses: statuses,
           pendingNotice: assigned
-            ? `${assigned} Transkript${assigned === 1 ? '' : 'e'} aus demselben ZIP zugeordnet.`
+            ? formatUi(translate(language, assigned === 1 ? 'operation.zip_assign_one' : 'operation.zip_assign_many'), { count: assigned })
             : action.entries.length
               ? ''
               : state.pendingNotice,
@@ -356,6 +363,7 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
               : [],
           ),
         ),
+        language,
       );
       if (!remaining.length) return imported;
       return autoAssignUniquePending(
@@ -369,6 +377,7 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
             !reservedNames.has(normalizedText(fileName)) ? [normalizedText(fileName)] : [],
           ),
         ),
+        language,
       );
     }
     case 'pending-add': {
@@ -379,6 +388,7 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
         { ...state, pendingTranscripts: [...current, ...entries], pendingNotice: '' },
         action.tags,
         new Set(entries.map(({ fileName }) => normalizedText(fileName))),
+        language,
       );
       return next;
     }
@@ -389,12 +399,12 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
       return {
         ...state,
         pendingTranscripts: pending.filter((_, itemIndex) => itemIndex !== index),
-        pendingNotice: 'Import verworfen.',
+        pendingNotice: translate(language, 'operation.import_discarded'),
         transcriptImportStatuses: transcriptStatus(
           state,
           action.entry,
           'skipped',
-          'Import verworfen.',
+          translate(language, 'operation.import_discarded'),
         ),
       };
     }
@@ -405,24 +415,24 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
       if (index < 0)
         return {
           ...state,
-          pendingNotice: 'Der Import ist nicht mehr vorgemerkt. Bitte prüfe den Importeingang.',
+          pendingNotice: translate(language, 'operation.the_import_is_no_longer_pending_check_pending_imports'),
         };
       if (!doc || doc !== action.expected)
         return {
           ...state,
-          pendingNotice: 'Das Dokument wurde inzwischen geändert. Der Import bleibt vorgemerkt.',
+          pendingNotice: translate(language, 'operation.the_document_has_changed_in_the_meantime_the_import_remains_pending'),
         };
       if (hasLocalTranscript(doc) && !action.replace)
         return {
           ...state,
           pendingNotice:
-            'Es ist bereits ein Transkript vorhanden. Bestätige das Ersetzen; der Import bleibt vorgemerkt.',
+            translate(language, 'operation.a_transcript_already_exists_confirm_replacement_the_import_remains_pending'),
         };
       if (!transcriptFitsDocument(action.entry, doc))
         return {
           ...state,
           pendingNotice:
-            'Das Transkript enthält Seiten außerhalb des Dokuments. Der Import bleibt vorgemerkt.',
+            translate(language, 'operation.the_transcript_contains_pages_outside_the_document_the_import_remains_pending'),
         };
       const catalogue = state.demoTags ? importTags(state.demoTags, action.entry) : action.tags;
       return {
@@ -432,12 +442,12 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
           item === doc ? applyTranscriptImport(item, action.entry, catalogue) : item,
         ),
         pendingTranscripts: pending.filter((_, i) => i !== index),
-        pendingNotice: 'Transkript zugeordnet.',
+        pendingNotice: translate(language, 'imports.transcript_assigned'),
         transcriptImportStatuses: transcriptStatus(
           state,
           action.entry,
           'success',
-          'Manuell zugeordnet.',
+          translate(language, 'operation.manually_assigned'),
         ),
       };
     }
@@ -448,6 +458,7 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
         new Set(
           action.documents.flatMap(({ fileName }) => (fileName ? [normalizedText(fileName)] : [])),
         ),
+        language,
       );
     case 'workspace-reset':
       return {
@@ -564,14 +575,14 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
         documents: setDocumentTags(state.documents, action.ids, action.tagId, action.on),
         selected: state.selected.filter((id) => visible.has(id)),
         anchor: state.anchor && visible.has(state.anchor) ? state.anchor : null,
-        message: 'Tagzuordnung aktualisiert.',
+        message: translate(language, 'viewer.tag_assignment_updated'),
       };
     }
     case 'move': {
-      const problem = documentBatchError(action.ids.length);
+      const problem = documentBatchError(action.ids.length, language);
       if (problem) return { ...state, message: problem };
       if (!canMoveDocuments(state.documents, action.topics, action.ids, action.target))
-        return { ...state, message: 'Dokumente können nicht dorthin verschoben werden.' };
+        return { ...state, message: translate(language, 'operation.documents_cannot_be_moved_there') };
       const ids = new Set(action.ids);
       const moved = state.documents.filter(
         (doc) => ids.has(doc.id) && doc.topicId !== action.target,
@@ -581,7 +592,7 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
           ...state,
           selected: [],
           anchor: null,
-          message: 'Dokumente sind bereits diesem Thema zugeordnet.',
+          message: translate(language, 'operation.the_documents_are_already_assigned_to_this_topic'),
         };
       const undo = new Map(moved.map((doc) => [doc.id, doc.topicId]));
       return {
@@ -592,12 +603,12 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
         selected: [],
         anchor: null,
         undo,
-        message: `${moved.length} ${moved.length === 1 ? 'Dokument' : 'Dokumente'} verschoben.`,
+        message: formatUi(translate(language, moved.length === 1 ? 'operation.move_one' : 'operation.move_many'), { count: moved.length }),
       };
     }
     case 'undo': {
       if (!state.undo) return state;
-      const problem = documentBatchError(state.undo.size);
+      const problem = documentBatchError(state.undo.size, language);
       if (problem) return { ...state, message: problem };
       // If a former topic was removed, preserve the documents in the system inbox.
       return {
@@ -616,7 +627,7 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
         undo: null,
         selected: [],
         anchor: null,
-        message: 'Verschiebung rückgängig gemacht.',
+        message: translate(language, 'operation.move_undone'),
       };
     }
   }

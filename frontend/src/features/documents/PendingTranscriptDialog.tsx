@@ -1,3 +1,6 @@
+import { formatDocumentDate } from './documentDate';
+import { formatUi } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { useState as useSelectionNotice } from 'react';
 import { importSkipReason } from './importResult';
 import type { ReactNode } from 'react';
@@ -39,6 +42,7 @@ export function PendingTranscriptDialog({
   onProcessFiles?: (files: readonly File[]) => void;
   readonly onClose: () => void;
 }) {
+  const { t, language } = useLocale();
   const {
     invalidated,
     ref,
@@ -88,7 +92,7 @@ export function PendingTranscriptDialog({
     const accepted = incoming.filter(isTranscriptFile);
     const rejected = incoming.filter((file) => !isTranscriptFile(file));
     setSelectionNotice(
-      rejected.map((file) => file.name + ': ' + importSkipReason(file.name)).join(' '),
+      rejected.map((file) => file.name + ': ' + importSkipReason(file.name, language)).join(' '),
     );
     if (
       onProcessFiles &&
@@ -114,13 +118,13 @@ export function PendingTranscriptDialog({
           event.stopPropagation();
           if (resolutionOnly) {
             setSelectionNotice(
-              'Bitte zuerst die offenen Zuordnungen abschließen oder den Dialog schließen und Dateien in die Übersicht ziehen.',
+              t('imports.first_complete_the_pending_assignments_or_close_the_dialog_and_drag_files_into_the_overview'),
             );
             return;
           }
           if (blocked) {
             setSelectionNotice(
-              'Weitere Dateien wurden nicht übernommen. Ein Import läuft bereits.',
+              t('imports.additional_files_were_not_accepted_an_import_is_already_running'),
             );
             return;
           }
@@ -155,15 +159,14 @@ export function PendingTranscriptDialog({
         }}
       >
         <h2 id="pending-title">
-          {resolutionOnly ? 'Offene Transkriptzuordnungen' : 'Transkripte importieren'}
+          {resolutionOnly ? t('imports.pending_transcript_assignments') : t('workspace.import_transcripts')}
         </h2>
         {selectionNotice && <p role="alert">{selectionNotice}</p>}
         {rejection && <p role="alert">{rejection}</p>}
-        {initialProcessing && <p role="status">PDF-Import läuft …</p>}
+        {initialProcessing && <p role="status">{t('imports.pdf_import_in_progress')}</p>}
         {resolutionOnly ? (
           <p>
-            Die Dateien wurden bereits eingelesen. Fehlt ein passendes PDF, schließe diesen Dialog
-            und lade es in der Dokumentübersicht hoch. Wartende Transkripte bleiben vorgemerkt.
+            {t('imports.the_files_have_already_been_read_if_a_matching_pdf_is_missing_close_this_dialog_and_upload_it_in_the_document_overview_pending_transcripts_are_retained')}
           </p>
         ) : (
           <>
@@ -177,11 +180,11 @@ export function PendingTranscriptDialog({
           </>
         )}
         <fieldset disabled={blocked || !state?.page} className={styles.section}>
-          <legend>Wartende Transkripte</legend>
-          {!state && <p role="status">Importe werden geladen …</p>}
+          <legend>{t('imports.pending_transcripts')}</legend>
+          {!state && <p role="status">{t('imports.loading_imports')}</p>}
           {state?.page?.items.length === 0 && (
             <p className={styles.emptyState}>
-              <span aria-hidden="true">✓</span> Keine wartenden Transkripte.
+              <span aria-hidden="true">✓</span>{' '}{t('imports.no_pending_transcripts')}
             </p>
           )}
           {!!state?.page?.items.length && (
@@ -202,12 +205,12 @@ export function PendingTranscriptDialog({
                             : undefined;
                       const candidate = workspace.documents.find((item) => item.id === id);
                       return candidate
-                        ? 'PDF-Vorschlag: ' + candidate.title
+                        ? t('imports.pdf_suggestion_prefix') + candidate.title
                         : row.candidateDocumentIds.length > 1
-                          ? 'Mehrere passende PDFs. Bitte auswählen.'
+                          ? t('imports.multiple_matching_pdfs_please_select_one')
                           : row.candidateDocumentIds.length === 1
-                            ? 'PDF-Kandidat vorhanden. Bitte Zuordnung prüfen.'
-                            : 'Kein passendes PDF verfügbar. Wartet auf PDF-Import.';
+                            ? t('imports.a_candidate_pdf_is_available_review_the_assignment')
+                            : t('imports.no_matching_pdf_available_waiting_for_pdf_import');
                     })(),
                   }))}
                   selected={batchIds}
@@ -218,26 +221,26 @@ export function PendingTranscriptDialog({
               )}
               {discardingBatch && (
                 <TranscriptConfirmation
-                  text="Die ausgewählten Importseiten werden endgültig verworfen."
-                  action="Verwerfen bestätigen"
+                  text={t('imports.the_selected_imported_pages_will_be_permanently_discarded')}
+                  action={t('imports.confirm_discard')}
                   confirm={discardBatch}
                   cancel={cancelDiscardBatch}
                 />
               )}
               <label htmlFor="pending-entry" className={styles.singleChoice}>
-                Import auswählen
+                {t('imports.select_import')}
               </label>
-              <p className={styles.hint}>Für die Einzelzuordnung oder zum Prüfen der Details.</p>
+              <p className={styles.hint}>{t('imports.for_individual_assignment_or_reviewing_details')}</p>
               <select
                 id="pending-entry"
                 value={selected?.id ?? ''}
                 onChange={(event) => selectEntry(event.target.value)}
               >
-                <option value="">Bitte auswählen</option>
+                <option value="">{t('admin.pleaseChoose')}</option>
                 {state.page.items.map((row) => (
                   <option key={row.id} value={row.id}>
                     {row.fileName} · {row.sourceName ?? 'Import'} ·{' '}
-                    {new Date(row.importedAt).toLocaleString('de-DE')}
+                    {new Date(row.importedAt).toLocaleString(language === 'en' ? 'en-GB' : 'de-DE')}
                   </option>
                 ))}
               </select>
@@ -247,10 +250,10 @@ export function PendingTranscriptDialog({
             <>
               <dl className={styles.metadata}>
                 {Object.entries({
-                  Titel: selected.meta.title,
-                  Datum: selected.meta.date,
-                  Thema: selected.meta.topic,
-                  Tags: selected.meta.tags,
+                  [t('workspace.title')]: selected.meta.title,
+                  [t('workspace.date')]: selected.meta.date,
+                  [t('workspace.topic')]: selected.meta.topic,
+                  [t('viewer.tags')]: selected.meta.tags,
                 }).map(
                   ([label, value]) =>
                     value && (
@@ -263,37 +266,35 @@ export function PendingTranscriptDialog({
               </dl>
               {candidates.length === 0 ? (
                 <p className={styles.waitingHint}>
-                  Kein passendes PDF in der aktuellen Übersicht verfügbar. Der Import bleibt
-                  erhalten.
+                  {t('imports.no_matching_pdf_is_available_in_the_current_overview_the_import_is_retained')}
                 </p>
               ) : (
                 <>
                   {preferredId && candidates.some((doc) => doc.id === preferredId) && (
                     <p>
-                      Vorschlag: neu importiertes PDF aus demselben ZIP. Die Zuordnung muss
-                      bestätigt werden.
+                      {t('imports.suggestion_newly_imported_pdf_from_the_same_zip_the_assignment_must_be_confirmed')}
                     </p>
                   )}
                   {candidates.length > 1 && !preferredId && (
                     <p>
-                      Mehrere gleichnamige PDFs. Bitte entscheide, welches Dokument gemeint ist.
+                      {t('imports.multiple_pdfs_have_the_same_name_choose_the_intended_document')}
                     </p>
                   )}
-                  <label htmlFor="pending-document">Passendes PDF</label>
+                  <label htmlFor="pending-document">{t('imports.matching_pdf')}</label>
                   <select
                     id="pending-document"
                     value={documentId}
                     onChange={(event) => selectDocument(event.target.value)}
                   >
-                    <option value="">Bitte auswählen</option>
+                    <option value="">{t('admin.pleaseChoose')}</option>
                     {candidates.map((doc, index) => (
                       <option key={doc.id} value={doc.id}>
                         {doc.title} ·{' '}
                         {topicPath(workspace.topics, doc.topicId)
                           .map((topic) => topic.name)
                           .join(' / ')}{' '}
-                        · {doc.date ?? 'ohne Datum'} · {doc.pages ?? '?'} S.
-                        {candidates.length > 1 && ` · Treffer ${index + 1}`}
+                        · {language === 'en' ? formatDocumentDate(doc.date, language) : (doc.date ?? t('workspace.no_date'))} · {doc.pages ?? '?'} {t('imports.pages_short')}
+                        {candidates.length > 1 && formatUi(t('imports.match_number'), { number: index + 1 })}
                       </option>
                     ))}
                   </select>
@@ -303,12 +304,12 @@ export function PendingTranscriptDialog({
                     disabled={!candidates.some((doc) => doc.id === documentId)}
                     onClick={checkAssignment}
                   >
-                    Zuordnung prüfen
+                    {t('imports.review_assignment')}
                   </button>
                   {confirmed?.present ? (
                     <TranscriptConfirmation
-                      text="Das PDF besitzt bereits ein Transkript. Beim Ersetzen gehen dessen bisherige Seiten verloren."
-                      action="Vorhandenes Transkript ersetzen"
+                      text={t('imports.the_pdf_already_has_a_transcript_replacing_it_removes_its_existing_pages')}
+                      action={t('imports.replace_existing_transcript')}
                       confirm={assign}
                       cancel={cancelAssignment}
                     />
@@ -317,16 +318,16 @@ export function PendingTranscriptDialog({
                       <div className={styles.confirm}>
                         <p>
                           {confirmed.present
-                            ? 'Das PDF besitzt bereits ein Transkript. Beim Ersetzen gehen dessen bisherigen Transkriptseiten verloren.'
-                            : 'Das Transkript wird dem ausgewählten PDF zugeordnet.'}
+                            ? t('imports.the_pdf_already_has_a_transcript_replacing_it_removes_the_existing_transcript_pages')
+                            : t('imports.the_transcript_will_be_assigned_to_the_selected_pdf')}
                         </p>
                         <button type="button" onClick={cancelAssignment}>
-                          Abbrechen
+                          {t('workspace.cancel')}
                         </button>
                         <button type="button" className={styles.primary} onClick={assign}>
                           {confirmed.present
-                            ? 'Vorhandenes Transkript ersetzen'
-                            : 'Zuordnung bestätigen'}
+                            ? t('imports.replace_existing_transcript')
+                            : t('imports.confirm_assignment')}
                         </button>
                       </div>
                     )
@@ -335,12 +336,12 @@ export function PendingTranscriptDialog({
               )}
               {!discarding ? (
                 <button type="button" className={styles.dangerAction} onClick={startDiscard}>
-                  Import verwerfen …
+                  {t('imports.discard_import_ellipsis')}
                 </button>
               ) : (
                 <TranscriptConfirmation
-                  text="Die gespeicherten Importseiten werden endgültig verworfen."
-                  action="Verwerfen bestätigen"
+                  text={t('imports.the_saved_imported_pages_will_be_permanently_discarded')}
+                  action={t('imports.confirm_discard')}
                   confirm={discardSelected}
                   cancel={cancelDiscard}
                 />
@@ -349,21 +350,21 @@ export function PendingTranscriptDialog({
           )}
         </fieldset>
         {report}
-        {state?.error && <p role="alert">{state.error}</p>}
+        {state?.error && <p role="alert">{t(state.error)}</p>}
         {failure && <p role="alert">{failure}</p>}
         {workspace.error && <p role="alert">{workspace.error}</p>}
         {notice && <p role="status">{notice}</p>}
         <div className={styles.actions}>
           <button type="button" disabled={blocked} onClick={refresh}>
-            Neu laden
+            {t('workspace.reload')}
           </button>
           {state?.page?.nextCursor && (
             <button type="button" disabled={blocked} onClick={nextPage}>
-              Weitere Importe
+              {t('imports.more_imports')}
             </button>
           )}
           <button className={styles.primary} type="button" disabled={blocked} onClick={onClose}>
-            Schließen
+            {t('common.close')}
           </button>
         </div>
       </div>

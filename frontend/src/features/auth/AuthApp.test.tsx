@@ -70,6 +70,9 @@ it('behält bei Sichtbarkeitswechsel die Themenauswahl einer bestätigten Worksp
     }),
   );
   try {
+    // Module transformation is not part of the session revalidation being tested.
+    // Load the real module before the first DOM readiness assertion, without mocking it.
+    await import('../documents/PersistentApp');
     render(<AuthApp />);
     fireEvent.click(await screen.findByRole('button', { name: /^Gewähltes Thema$/ }));
     expect(screen.getByRole('heading', { name: 'Gewähltes Thema' })).toBeVisible();

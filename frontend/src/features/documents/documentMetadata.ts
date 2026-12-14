@@ -1,3 +1,4 @@
+import { translate, type MessageKey } from '../localization/messages';
 import type { DocumentSummary } from './document.types';
 
 export interface DocumentMetadataFields {
@@ -12,18 +13,22 @@ export interface DocumentMetadataChange {
 }
 
 /** Matches the server's Unicode-code-point title limit and DateOnly range. */
-export function metadataError(fields: DocumentMetadataFields): string {
+export function metadataErrorKey(fields: DocumentMetadataFields): MessageKey | '' {
   const title = fields.title.trim();
   if (!title || [...title].length > 255 || title.includes('\0'))
-    return 'Der Titel muss 1 bis 255 Zeichen enthalten.';
+    return 'viewer.title_invalid';
   if (fields.date !== null) {
     const value = fields.date;
-    if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return 'Bitte ein gültiges Datum eingeben.';
+    if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return 'viewer.date_invalid';
     const time = Date.parse(value + 'T00:00:00Z');
     if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value)
-      return 'Bitte ein gültiges Datum eingeben.';
+      return 'viewer.date_invalid';
   }
   return '';
+}
+export function metadataError(fields: DocumentMetadataFields): string {
+  const key = metadataErrorKey(fields);
+  return key ? translate('de', key) : '';
 }
 export function sameMetadata(left: DocumentMetadataFields, right: DocumentMetadataFields): boolean {
   return left.title === right.title && left.date === right.date;

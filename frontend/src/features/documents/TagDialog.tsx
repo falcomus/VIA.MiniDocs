@@ -1,11 +1,28 @@
+import { formatUi, type MessageKey } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import type { DocumentSummary } from './document.types';
 import { defaultTagColor, tagPalette, type TagDefinition } from './tags';
-import { validateTag } from './tagOperations';
-import { documentBatchError, documentActionLimit, documentLimitMessage } from './documentBatchPolicy';
+import { validateTagKey } from './tagOperations';
+import { documentActionLimit, documentBatchErrorKey } from './documentBatchPolicy';
 import { TagChips } from './TagChips';
 import styles from './TagDialog.module.css';
+
+const paletteLabels = {
+  'Grün': 'viewer.color_green',
+  'Ocker': 'viewer.color_ochre',
+  'Rot': 'viewer.color_red',
+  'Blau': 'viewer.color_blue',
+  'Petrol': 'viewer.color_teal',
+  'Violett': 'viewer.color_purple',
+  'Pink': 'viewer.color_pink',
+  'Schiefer': 'viewer.color_slate',
+  'Braun': 'viewer.color_brown',
+  'Smaragd': 'viewer.color_emerald',
+  'Dunkelblau': 'viewer.color_dark_blue',
+  'Orange': 'viewer.color_orange',
+} as const satisfies Record<(typeof tagPalette)[number]['name'], MessageKey>;
 
 type DialogState = { kind: 'picker'; ids: readonly string[] } | { kind: 'manage' };
 function MixedCheckbox({
@@ -69,6 +86,7 @@ export function TagDialog({
   readonly mutationError?: string;
   readonly onReload?: () => Promise<void>;
 }) {
+  const { t } = useLocale();
   const ref = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [assignment, setAssignment] = useState<readonly DocumentSummary[]>();
@@ -76,9 +94,9 @@ export function TagDialog({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [color, setColor] = useState(() => defaultTagColor(tags.length));
-  const [error, setError] = useState('');
+  const [error, setError] = useState<MessageKey | ''>('');
   const [confirm, setConfirm] = useState<TagDefinition | null>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<MessageKey | ''>('');
   const pendingRef = useRef(false);
   const [pending, setPending] = useState(false);
   function after(
@@ -99,7 +117,7 @@ export function TagDialog({
       .then((confirmed) => {
         if (confirmed) success(confirmed);
       })
-      .catch(() => setError('Die Aktion konnte nicht bestätigt werden.'))
+      .catch(() => setError('viewer.the_action_could_not_be_confirmed'))
       .finally(() => {
         pendingRef.current = false;
         setPending(false);
@@ -134,13 +152,13 @@ export function TagDialog({
   };
   const save = () => {
     if (!editing || pendingRef.current) return;
-    const batchProblem = assignment ? documentBatchError(assignment.length) : '';
+    const batchProblem = assignment ? documentBatchErrorKey(assignment.length) : '';
     if (tooMany || batchProblem) {
-      setError(tooMany ? documentLimitMessage : batchProblem);
+      setError(tooMany ? 'workspace.selection_limit' : batchProblem);
       return;
     }
     const value = { name: name.trim(), description: description.trim(), color };
-    const problem = validateTag(value, tags, editing ?? undefined);
+    const problem = validateTagKey(value, tags, editing ?? undefined);
     if (problem) {
       setError(problem);
       return;
@@ -157,11 +175,11 @@ export function TagDialog({
         setEditing(null);
         setError(
           result === 'assignment_unconfirmed'
-            ? 'Tag angelegt. Die Zuweisung konnte nicht bestätigt werden.'
+            ? 'viewer.tag_created_assignment_could_not_be_confirmed'
             : '',
         );
         if (result === true)
-          setNotice(assignment ? 'Tag angelegt und zugewiesen.' : 'Tag gespeichert.');
+          setNotice(assignment ? 'viewer.tag_created_and_assigned' : 'viewer.tag_saved');
         done.current?.focus();
       },
     );
@@ -180,7 +198,7 @@ export function TagDialog({
       }}
     >
       <label>
-        Name
+        {t('workspace.name')}
         <input
           disabled={pending}
           autoFocus
@@ -189,7 +207,7 @@ export function TagDialog({
         />
       </label>
       <label>
-        Beschreibung
+        {t('viewer.description')}
         <input
           disabled={pending}
           value={description}
@@ -197,7 +215,7 @@ export function TagDialog({
         />
       </label>
       <fieldset className={styles.palette}>
-        <legend>Vorgabefarben</legend>
+        <legend>{t('viewer.preset_colors')}</legend>
         <div className={styles.swatches}>
           {tagPalette.map((choice) => (
             <button
@@ -208,13 +226,13 @@ export function TagDialog({
               onClick={() => setColor(choice.color)}
             >
               <span aria-hidden="true" style={{ backgroundColor: choice.color }} />
-              {choice.name}
+              {t(paletteLabels[choice.name])}
             </button>
           ))}
         </div>
       </fieldset>
       <label>
-        Farbe
+        {t('viewer.color')}
         <input
           type="color"
           disabled={pending}
@@ -222,13 +240,13 @@ export function TagDialog({
           onChange={(event) => setColor(event.target.value)}
         />
       </label>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{formatUi(t(error), { count: documentActionLimit })}</p>}
       <div className={styles.actions}>
         <button disabled={pending} type="button" onClick={cancelEdit}>
-          Abbrechen
+          {t('workspace.cancel')}
         </button>{' '}
         <button className={styles.primary} disabled={pending} type="submit">
-          Speichern
+          {t('viewer.save')}
         </button>
       </div>
     </form>
@@ -279,14 +297,14 @@ export function TagDialog({
         <h2 id="tag-dialog-title">
           {editing
             ? editing === 'new'
-              ? 'Neuer Tag'
-              : 'Tag bearbeiten'
+              ? t('viewer.new_tag')
+              : t('viewer.edit_tag')
             : dialog.kind === 'manage'
-              ? 'Tags verwalten'
-              : `Tags für ${chosen.length} ${chosen.length === 1 ? 'Dokument' : 'Dokumente'}`}
+              ? t('settings.manageTags')
+              : formatUi(t(chosen.length === 1 ? 'viewer.tags_one' : 'viewer.tags_many'), { count: chosen.length })}
         </h2>
         <span role="status" aria-live="polite">
-          {notice}
+          {notice && t(notice)}
         </span>
         {mutationError && (
           <p role="alert">
@@ -304,16 +322,16 @@ export function TagDialog({
                   )
                 }
               >
-                Neu laden
+                {t('workspace.reload')}
               </button>
             )}
           </p>
         )}
-        {tooMany && <p role="alert">{documentLimitMessage}</p>}
-        {error && !editing && <p role="alert">{error}</p>}
+        {tooMany && <p role="alert">{formatUi(t('workspace.selection_limit'), { count: documentActionLimit })}</p>}
+        {error && !editing && <p role="alert">{formatUi(t(error), { count: documentActionLimit })}</p>}
         {dialog.kind === 'picker' && !editing ? (
           <>
-            <p>Klick schaltet die Zuordnung für alle sichtbaren ausgewählten Dokumente um.</p>
+            <p>{t('viewer.click_to_toggle_the_tag_for_all_visible_selected_documents')}</p>
             <div className={styles.picker}>
               {tags.map((tag) => {
                 const count = chosen.filter((doc) => doc.tagIds?.includes(tag.id)).length;
@@ -333,7 +351,7 @@ export function TagDialog({
                               tag.id,
                               count !== chosen.length,
                             ),
-                          () => setNotice('Tagzuordnung aktualisiert.'),
+                          () => setNotice('viewer.tag_assignment_updated'),
                         );
                       }}
                     />
@@ -343,7 +361,7 @@ export function TagDialog({
               })}
             </div>
             {!chosen.length && (
-              <p role="status">Keine der ausgewählten Dokumente sind noch sichtbar.</p>
+              <p role="status">{t('viewer.none_of_the_selected_documents_are_still_visible')}</p>
             )}
             <div className={styles.actions}>
               <button
@@ -351,32 +369,32 @@ export function TagDialog({
                 disabled={pending || tooMany || !chosen.length}
                 onClick={() => edit()}
               >
-                + Neuer Tag
+                {t('viewer.add_new_tag')}
               </button>
               <button disabled={pending} onClick={onManage}>
-                Tags verwalten …
+                {t('viewer.manage_tags_ellipsis')}
               </button>
               <button className={styles.primary} ref={done} disabled={pending} onClick={onClose}>
-                Fertig
+                {t('viewer.done')}
               </button>
             </div>
           </>
         ) : dialog.kind === 'manage' && !editing ? (
           <>
-            <p>Tags erscheinen an Dokumenten. Änderungen gelten sofort.</p>
+            <p>{t('viewer.tags_appear_on_documents_changes_take_effect_immediately')}</p>
             <button disabled={pending || !!confirm} className={styles.add} onClick={() => edit()}>
-              <Icon name="plus" /> Neuer Tag
+              <Icon name="plus" />{' '}{t('viewer.new_tag')}
             </button>
             <div className={styles.tableViewport}>
-              <table className={styles.table} aria-label="Tags verwalten">
+              <table className={styles.table} aria-label={t('settings.manageTags')}>
                 <thead>
                   <tr>
-                    <th scope="col">Farbe</th>
-                    <th scope="col">Name</th>
-                    <th scope="col">Beschreibung</th>
-                    <th scope="col">Vorschau</th>
-                    <th scope="col">Dok.</th>
-                    <th scope="col">Aktionen</th>
+                    <th scope="col">{t('viewer.color')}</th>
+                    <th scope="col">{t('workspace.name')}</th>
+                    <th scope="col">{t('viewer.description')}</th>
+                    <th scope="col">{t('workspace.preview')}</th>
+                    <th scope="col">{t('viewer.docs')}</th>
+                    <th scope="col">{t('workspace.actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -401,8 +419,8 @@ export function TagDialog({
                             type="button"
                             disabled={pending || !!confirm}
                             onClick={() => edit(tag)}
-                            aria-label={`${tag.name} bearbeiten`}
-                            title={`${tag.name} bearbeiten`}
+                            aria-label={formatUi(t('viewer.edit_tag_named'), { name: tag.name })}
+                            title={formatUi(t('viewer.edit_tag_named'), { name: tag.name })}
                           >
                             <Icon name="edit" />
                           </button>
@@ -411,8 +429,8 @@ export function TagDialog({
                             className={styles.danger}
                             disabled={pending || !!confirm}
                             onClick={() => setConfirm(tag)}
-                            aria-label={`${tag.name} löschen`}
-                            title={`${tag.name} löschen`}
+                            aria-label={formatUi(t('viewer.delete_tag_named'), { name: tag.name })}
+                            title={formatUi(t('viewer.delete_tag_named'), { name: tag.name })}
                           >
                             <Icon name="trash" />
                           </button>
@@ -426,9 +444,7 @@ export function TagDialog({
             {confirm && (
               <div className={styles.form} role="alert">
                 <p>
-                  „{confirm.name}“ löschen? Der Tag wird aus{' '}
-                  {documents.filter((doc) => doc.tagIds?.includes(confirm.id)).length} Dokumenten
-                  und aktiven Filtern entfernt.
+                  {formatUi(t('viewer.delete_tag_confirm'), { name: confirm.name, count: documents.filter((doc) => doc.tagIds?.includes(confirm.id)).length })}
                 </p>
                 <div className={styles.actions}>
                   <button
@@ -439,7 +455,7 @@ export function TagDialog({
                       ref.current?.focus();
                     }}
                   >
-                    Abbrechen
+                    {t('workspace.cancel')}
                   </button>{' '}
                   <button
                     className={styles.destructive}
@@ -449,13 +465,13 @@ export function TagDialog({
                         () => onDelete(confirm.id, confirm.etag),
                         () => {
                           setConfirm(null);
-                          setNotice('Tag gelöscht.');
+                          setNotice('viewer.tag_deleted');
                           done.current?.focus();
                         },
                       );
                     }}
                   >
-                    Endgültig löschen
+                    {t('viewer.delete_permanently')}
                   </button>
                 </div>
               </div>
@@ -463,7 +479,7 @@ export function TagDialog({
             {!confirm && (
               <div className={styles.actions}>
                 <button className={styles.primary} ref={done} disabled={pending} onClick={onClose}>
-                  Fertig
+                  {t('viewer.done')}
                 </button>
               </div>
             )}

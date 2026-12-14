@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/useLocale';
 import type { TranscriptOperation } from './transcriptOperations';
 import { setDocumentTags } from './tagOperations';
 import { searchDocuments, sortByRelevance } from '../search/search';
@@ -8,7 +9,7 @@ import type { DocumentSummary } from './document.types';
 import type { TranscriptImport } from './transcriptImport';
 import type { TagDefinition } from './tags';
 import { documentReducer, sortDocuments } from './documentOperations';
-import type { DocumentSort } from './documentOperations';
+import type { DocumentAction, DocumentSort, DocumentState } from './documentOperations';
 import type { PersistentWorkspace } from './usePersistentWorkspace';
 import { searchPath, usePersistentSearch } from '../search/usePersistentSearch';
 import { documentSummaryFromApi } from './documentSummaryFromApi';
@@ -24,16 +25,20 @@ export function useDocumentWorkspace(
   persistent: PersistentWorkspace | undefined,
   sessionScope: AbortSignal,
 ) {
-  const [state, dispatch] = useReducer(documentReducer, {
-    documents: initial,
-    selected: [],
-    anchor: null,
-    undo: null,
-    message: '',
-    pendingTranscripts: [],
-    pendingNotice: '',
-    demoTags: initialTags,
-  });
+  const { language, t } = useLocale();
+  const [state, dispatch] = useReducer(
+    (state: DocumentState, action: DocumentAction) => documentReducer(state, action, language),
+    {
+      documents: initial,
+      selected: [],
+      anchor: null,
+      undo: null,
+      message: '',
+      pendingTranscripts: [],
+      pendingNotice: '',
+      demoTags: initialTags,
+    },
+  );
   const tags = persistent?.tags ?? state.demoTags ?? initialTags;
   const previousScope = useRef(sessionScope);
   useLayoutEffect(() => {
@@ -185,7 +190,7 @@ export function useDocumentWorkspace(
                 .map((document) => document.id),
       }),
     setTag: (ids: readonly string[], tagId: string, on: boolean) => {
-      const problem = documentBatchError(ids.length);
+      const problem = documentBatchError(ids.length, language);
       if (problem) {
         dispatch({ type: 'message', value: problem });
         return Promise.resolve(false);
@@ -223,10 +228,10 @@ export function useDocumentWorkspace(
       dispatch({ type: 'update', update }),
     moveBlockReason: () =>
       sessionScope.aborted
-        ? 'Die Workspace-Sitzung ist nicht mehr aktiv.'
+        ? t('operation.the_workspace_session_is_no_longer_active')
         : (persistent?.moveBlockReason() ?? ''),
     move: (ids: readonly string[], target: string, versions?: ReadonlyMap<string, string>) => {
-      const problem = documentBatchError(ids.length);
+      const problem = documentBatchError(ids.length, language);
       if (problem) {
         dispatch({ type: 'message', value: problem });
         return Promise.resolve(false);

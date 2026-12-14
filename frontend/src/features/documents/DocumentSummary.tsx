@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/useLocale';
 import { Icon } from '../../components/Icon';
 import type { DocumentSummary } from './document.types';
 import styles from './DocumentSummary.module.css';
@@ -7,6 +8,7 @@ import { DemoInkPage } from './DemoInkPage';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { PrivatePreviewSession } from './privatePreviewSession';
 export function TranscriptStatus({ document }: { readonly document: DocumentSummary }) {
+  const { t } = useLocale();
   const status =
     document.metadataOnly && document.transcript === undefined
       ? (document.transcriptStatus ?? 'unknown')
@@ -17,12 +19,12 @@ export function TranscriptStatus({ document }: { readonly document: DocumentSumm
           : 'available';
   const label =
     status === 'unknown'
-      ? 'Transkriptstatus noch nicht geladen'
+      ? t('workspace.transcript_status_not_loaded_yet')
       : status === 'missing'
-        ? 'Noch kein Transkript'
+        ? t('workspace.no_transcript_yet')
         : status === 'edited'
-          ? 'Transkript vorhanden (bearbeitet)'
-          : 'Transkript vorhanden';
+          ? t('workspace.transcript_available_edited')
+          : t('workspace.transcript_available');
   return (
     <span
       className={`${styles.status} ${styles[status]}`}
@@ -31,12 +33,12 @@ export function TranscriptStatus({ document }: { readonly document: DocumentSumm
     >
       <Icon name={status === 'edited' ? 'check' : 'text'} />
       {status === 'unknown'
-        ? 'Unbekannt'
+        ? t('workspace.unknown')
         : status === 'missing'
-          ? 'Transkript fehlt'
+          ? t('workspace.transcript_missing')
           : status === 'edited'
-            ? 'Transkript bearbeitet'
-            : 'Transkript vorhanden'}
+            ? t('workspace.transcript_edited')
+            : t('workspace.transcript_available')}
     </span>
   );
 }
@@ -51,14 +53,15 @@ export function DocumentActions({
   readonly onOpenTab?: () => void;
   readonly document?: DocumentSummary;
 }) {
+  const { t } = useLocale();
   return (
     <div className={styles.actions}>
       <button
         type="button"
         disabled={!onTags}
         onClick={onTags}
-        aria-label="Tags zuweisen"
-        title="Tags zuweisen"
+        aria-label={t('workspace.assign_tags')}
+        title={t('workspace.assign_tags')}
       >
         <Icon name="tag" />
       </button>
@@ -66,8 +69,8 @@ export function DocumentActions({
         type="button"
         disabled={!onOpenTab}
         onClick={onOpenTab}
-        aria-label="In neuem Tab öffnen"
-        title="In neuem Tab öffnen"
+        aria-label={t('workspace.open_in_new_tab')}
+        title={t('workspace.open_in_new_tab')}
       >
         <Icon name="external" />
       </button>
@@ -75,8 +78,8 @@ export function DocumentActions({
         <button
           type="button"
           onClick={onDownload}
-          aria-label="Herunterladen"
-          title="Herunterladen"
+          aria-label={t('workspace.download')}
+          title={t('workspace.download')}
         >
           <Icon name="download" />
         </button>
@@ -84,14 +87,14 @@ export function DocumentActions({
         <a
           href={document.demoUrl}
           download={document.fileName}
-          aria-label="Herunterladen"
-          title="Herunterladen"
+          aria-label={t('workspace.download')}
+          title={t('workspace.download')}
           onClick={(event) => event.stopPropagation()}
         >
           <Icon name="download" />
         </a>
       ) : (
-        <button type="button" disabled aria-label="Herunterladen" title="Herunterladen nicht verfügbar">
+        <button type="button" disabled aria-label={t('workspace.download')} title={t('workspace.download_unavailable')}>
           <Icon name="download" />
         </button>
       )}
@@ -107,6 +110,7 @@ function previewRetryDelay(value: string | null): number {
 
 /** Loads private PNGs only near the visible area. Pending is not a terminal image error. */
 function PrivatePreview({ id }: { readonly id: string }) {
+  const { t } = useLocale();
   const element = useRef<HTMLDivElement>(null);
   const session = useContext(PrivatePreviewSession);
   const [result, setResult] = useState<{
@@ -196,13 +200,13 @@ function PrivatePreview({ id }: { readonly id: string }) {
       {current ? (
         <img
           src={current}
-          alt="PDF-Vorschau, erste Seite"
+          alt={t('workspace.pdf_preview_first_page')}
           draggable={false}
           loading="lazy"
           onError={() => setResult({ session, url: null })}
         />
       ) : (
-        <span>{current === null ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen …'}</span>
+        <span>{current === null ? t('workspace.preview_unavailable') : t('workspace.loading_preview')}</span>
       )}
     </div>
   );
@@ -210,6 +214,7 @@ function PrivatePreview({ id }: { readonly id: string }) {
 
 /** Reale PDF-Quellen werden bedarfsgerecht als Miniatur dargestellt. */
 export function DemoPreview({ document }: { readonly document: DocumentSummary }) {
+  const { t } = useLocale();
   if (document.metadataOnly)
     return document.demoUrl ? (
       <PrivatePreview key={JSON.stringify([document.id, document.demoUrl])} id={document.id} />
@@ -220,5 +225,5 @@ export function DemoPreview({ document }: { readonly document: DocumentSummary }
   if (document.source?.kind === 'pdf') {
     return <PdfThumbnail blob={document.source.blob} />;
   }
-  return <DemoInkPage document={document} page={1} label="Synthetische Demovorschau" />;
+  return <DemoInkPage document={document} page={1} label={t('workspace.synthetic_demo_preview')} />;
 }

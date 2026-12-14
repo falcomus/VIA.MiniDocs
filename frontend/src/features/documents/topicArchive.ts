@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 import type { components } from '../../../../backend/contracts/fixture.generated';
 import type { ApiClient } from '../auth/api';
 import type { Topic, TopicId } from '../topics/topic.types';
@@ -12,13 +13,13 @@ const pageSize = 50;
 
 function scope(topics: readonly Topic[], id: TopicId) {
   const topic = topics.find((item) => item.id === id);
-  if (!topic) throw new Error('Das Thema ist nicht mehr verfügbar.');
+  if (!topic) throw new Error(operationText('operation.the_topic_is_no_longer_available'));
   return { topic, ids: descendantIds(topics, id) };
 }
 
 function checkCount(count: number) {
   if (count > archiveLimits.pdfs)
-    throw new RangeError('Für einen ZIP-Export sind höchstens 100 Dokumente zulässig.');
+    throw new RangeError(operationText('operation.a_zip_export_may_contain_at_most_100_documents'));
 }
 
 /** Demo has a complete local document set, independent of the visible search results. */
@@ -81,7 +82,7 @@ export async function collectPersistentTopicArchive(
         data.items.length > pageSize ||
         (data.nextCursor !== null && data.items.length !== pageSize)
       )
-        throw new Error('Ungültige Dokumentseitenfolge.');
+        throw new Error(operationText('operation.invalid_document_page_sequence'));
       checkCount(documents.length + data.items.length);
       for (const item of data.items) {
         const document = item.document;
@@ -91,7 +92,7 @@ export async function collectPersistentTopicArchive(
           seenDocuments.has(document.id)
         )
           throw new Error(
-            'Der Themenbestand hat sich geändert oder ist widersprüchlich. Bitte erneut exportieren.',
+            operationText('operation.the_topic_contents_have_changed_or_are_inconsistent_export_again'),
           );
         seenDocuments.add(document.id);
         documents.push(documentSummaryFromApi(item));
@@ -99,7 +100,7 @@ export async function collectPersistentTopicArchive(
       cursor = data.nextCursor;
       if (cursor !== null) {
         if (!cursor || cursor.length > 2048 || cursors.has(cursor))
-          throw new Error('Ungültige oder wiederholte Dokumentseitenfolge.');
+          throw new Error(operationText('operation.invalid_or_repeated_document_page_sequence'));
         cursors.add(cursor);
       }
     } while (cursor !== null);

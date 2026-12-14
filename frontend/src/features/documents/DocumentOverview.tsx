@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/useLocale';
 import type { TagDefinition } from './tags';
 import type { DocumentWorkspace } from './useDocumentWorkspace';
 import type { DocumentDrag } from './useDocumentDrag';
@@ -31,6 +32,7 @@ export function DocumentOverview({
   readonly view: DocumentView;
   readonly onNavigate: (id: TopicId) => void;
 }) {
+  const { t } = useLocale();
   const folders = workspace.searchActive
     ? []
     : topics.filter((topic) => topic.parentId === selectedTopicId);
@@ -49,12 +51,12 @@ export function DocumentOverview({
     return (
       <div className={styles.empty} role="status">
         <strong>
-          {workspace.searchActive ? 'Keine Treffer' : 'Keine Dokumente in diesem Thema'}
+          {workspace.searchActive ? t('workspace.no_results') : t('workspace.no_documents_in_this_topic')}
         </strong>
         <p>
           {workspace.searchActive
-            ? 'Andere Suchbegriffe versuchen oder Filter anpassen.'
-            : 'Lade PDF-Dateien hoch, um dein Archiv zu füllen. Vorhandene Dokumente kannst du über den Verschiebedialog diesem Thema zuordnen.'}
+            ? t('workspace.empty_search_hint')
+            : t('workspace.empty_topic_hint')}
         </p>
       </div>
     );

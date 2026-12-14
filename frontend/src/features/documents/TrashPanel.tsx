@@ -1,8 +1,11 @@
+import { operationText } from '../localization/operationText';
+import { formatUi, type MessageKey } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TrashView, type TrashRow } from './TrashView';
-import { trashActionLimit, trashLimitMessage } from './trashPolicy';
+import { trashActionLimit } from './trashPolicy';
 import type { components } from '../../../../backend/contracts/fixture.generated';
-import { ApiError, errorMessage } from '../auth/api';
+import { ApiError, errorMessageKey } from '../auth/api';
 import type { ApiClient } from '../auth/api';
 import { forgetDelete, pendingDeletes, rememberDelete } from './trashRecovery';
 
@@ -31,12 +34,13 @@ export function TrashPanel({
   readonly onConfirmChange: (open: boolean) => void;
   readonly onBusyChange?: (busy: boolean) => void;
 }) {
+  const { t } = useLocale();
   const [items, setItems] = useState<Item[] | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [markers, setMarkers] = useState<{ documentId: string; requestId: string }[]>([]);
   const [states, setStates] = useState<Record<string, string>>({});
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState<MessageKey | ''>('');
+  const [notice, setNotice] = useState<{ done: number; failed: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [confirm, setConfirm] = useState(false);
@@ -78,12 +82,12 @@ export function TrashPanel({
             signal,
           );
           for (const row of data.items) {
-            if (documentIds.has(row.document.id)) throw new Error('Ungültige Seitenfolge.');
+            if (documentIds.has(row.document.id)) throw new Error(operationText('operation.invalid_page_sequence'));
             documentIds.add(row.document.id);
             rows.push(row);
           }
           cursor = data.nextCursor;
-          if (cursor && seen.has(cursor)) throw new Error('Ungültige Seitenfolge.');
+          if (cursor && seen.has(cursor)) throw new Error(operationText('operation.invalid_page_sequence'));
           if (cursor) seen.add(cursor);
         } while (cursor);
         const discovered: Record<string, string> = {};
@@ -128,7 +132,7 @@ export function TrashPanel({
             onSessionChanged();
           // A failed refresh must not leave the previous list authorized for writes.
           setItems(null);
-          setError(errorMessage(failure));
+          setError(errorMessageKey(failure));
         }
       } finally {
         if (!signal.aborted && revision === loadRevision.current) setLoading(false);
@@ -152,7 +156,7 @@ export function TrashPanel({
     const current = lifetime.current;
     if (!current || lock.current || loading || !items || selected.length === 0) return;
     if (selected.length > trashActionLimit) {
-      setError(trashLimitMessage);
+      setError('workspace.selection_limit');
       return;
     }
     lock.current = true;
@@ -160,7 +164,7 @@ export function TrashPanel({
     setBusy(true);
     if (action !== 'status') onCountChange?.(null);
     setError('');
-    setNotice('');
+    setNotice(null);
     const session = api.sessionSignal;
     const signal = AbortSignal.any([current.signal, session]);
     let done = 0;
@@ -249,21 +253,19 @@ export function TrashPanel({
         }
       }
       if (!signal.aborted) {
-        setNotice(
-          `${done} Anfragen bearbeitet. ${failed ? `${failed} nicht bestätigt; bitte Status und aktuelle Daten prüfen.` : ''}`,
-        );
+        setNotice({ done, failed });
         await load(signal);
       }
     } catch {
       if (!signal.aborted)
-        setError('Der Vorgang konnte nicht sicher abgeschlossen werden. Bitte den Status prüfen.');
+        setError('imports.the_operation_could_not_be_completed_safely_check_its_status');
     } finally {
       if ((mutationAttempted || action === 'status') && !session.aborted) {
         try {
           await onChanged();
         } catch {
           if (!signal.aborted)
-            setError('Aktualisierung fehlgeschlagen. Bitte die Daten neu laden.');
+            setError('imports.update_failed_reload_the_data');
         }
       }
       lock.current = false;
@@ -286,10 +288,10 @@ export function TrashPanel({
         status:
           pending || document.availability === 'delete_pending'
             ? state === 'delete_in_flight'
-              ? 'Löschung läuft'
+              ? t('imports.deletion_in_progress')
               : state === 'failed'
-                ? 'Löschung fehlgeschlagen; Status prüfen'
-                : 'Löschung ungeklärt'
+                ? t('imports.deletion_failed_check_status')
+                : t('imports.deletion_unconfirmed')
             : undefined,
       };
     }),
@@ -297,7 +299,7 @@ export function TrashPanel({
       .filter((entry) => !items.some((item) => item.document.id === entry.documentId))
       .map(({ documentId }) => ({
         id: documentId,
-        title: 'Löschvorgang ' + documentId + ': Status ungeklärt',
+        title: formatUi(t('imports.recovery_title'), { id: documentId }),
         recoveryOnly: true,
       })),
   ];
@@ -309,8 +311,8 @@ export function TrashPanel({
       busy={busy}
       loading={loading}
       confirm={confirm}
-      error={error}
-      notice={notice}
+      error={error ? formatUi(t(error), { count: trashActionLimit }) : ''}
+      notice={notice ? formatUi(t('imports.requests_processed'), { count: notice.done }) + (notice.failed ? formatUi(t('imports.requests_unconfirmed'), { count: notice.failed }) : '') : ''}
       onSelect={setSelected}
       onConfirm={(open) => {
         if (lock.current) return;

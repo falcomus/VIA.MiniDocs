@@ -1,10 +1,13 @@
+import { useLocale } from '../localization/useLocale';
+import { formatUi, type MessageKey } from '../localization/messages';
+import { operationText, operationLanguage } from '../localization/operationText';
 import { autoAssignPending } from './autoAssignPending';
 import { assignImportedPending } from './assignImportedPending';
-import { documentBatchError } from './documentBatchPolicy';
+import { documentBatchErrorKey, documentActionLimit } from './documentBatchPolicy';
 import type { ImportOutcome } from './importResult';
 import { pendingUpload, uploadScope } from './uploadRecovery';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, errorMessage } from '../auth/api';
+import { ApiError, errorMessage, errorMessageKey } from '../auth/api';
 import type { ApiClient } from '../auth/api';
 import type { DocumentSummary } from './document.types';
 import { metadataError, type DocumentMetadataChange } from './documentMetadata';
@@ -39,7 +42,8 @@ export function usePersistentWorkspace(
   userId: string,
 ) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [error, setError] = useState('');
+  const { t } = useLocale();
+  const [error, setError] = useState<MessageKey | ''>('');
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState<Move[] | null>(null);
   const current = useRef<AbortController | null>(null);
@@ -56,16 +60,14 @@ export function usePersistentWorkspace(
       if (failure instanceof ApiError && (failure.status === 401 || failure.code === 'forbidden'))
         recheckSession();
       else if (failure instanceof ApiError && failure.status === 412)
-        setError(
-          'Der Eintrag wurde zwischenzeitlich geändert. Bitte öffne die Bearbeitung erneut.',
-        );
+        setError('operation.the_item_has_changed_in_the_meantime_reopen_the_editor');
       else if (failure instanceof ApiError && failure.status === 404)
-        setError('Der Eintrag ist nicht mehr verfügbar. Bitte prüfe die aktualisierte Liste.');
+        setError('operation.the_item_is_no_longer_available_check_the_updated_list');
       else if (failure instanceof ApiError && failure.code === 'topic_name_conflict')
-        setError('Ein Thema mit diesem Namen existiert bereits auf dieser Ebene.');
+        setError('operation.a_topic_with_this_name_already_exists_at_this_level');
       else if (failure instanceof ApiError && failure.code === 'topic_name_reserved')
-        setError('Dieser Themenname ist auf der Hauptebene reserviert.');
-      else setError(errorMessage(failure));
+        setError('operation.this_topic_name_is_reserved_at_the_root_level');
+      else setError(errorMessageKey(failure));
     },
     [recheckSession],
   );
@@ -152,7 +154,7 @@ export function usePersistentWorkspace(
     const signal = current.current?.signal;
     if (!signal || signal.aborted || inFlight.current) return null;
     if (!writable.current) {
-      setError('Die Daten sind nicht aktuell. Bitte zuerst neu laden.');
+      setError('operation.the_data_is_not_up_to_date_reload_first');
       return null;
     }
     inFlight.current = true;
@@ -164,7 +166,7 @@ export function usePersistentWorkspace(
       if (signal.aborted) return null;
       notification.current?.postMessage('changed');
       if (!(await load(signal)) && !signal.aborted)
-        setError('Änderung gespeichert. Neuladen fehlgeschlagen. Bitte zuerst neu laden.');
+        setError('operation.change_saved_reload_failed_reload_first');
       return signal.aborted ? null : result;
     } catch (failure) {
       if (signal.aborted) return null;
@@ -202,16 +204,16 @@ export function usePersistentWorkspace(
     return items.find((row) => row.document.id === id)?.etag;
   }
   function batchAllowed(count: number) {
-    const problem = documentBatchError(count);
+    const problem = documentBatchErrorKey(count);
     if (problem) setError(problem);
     return !problem;
   }
   /** Read the same synchronous write guards used by run, including between renders. */
   function moveBlockReason() {
     const signal = current.current?.signal;
-    if (!signal || signal.aborted) return 'Die Workspace-Sitzung ist nicht mehr aktiv.';
-    if (inFlight.current) return 'Verschieben nicht möglich: Eine Änderung läuft bereits.';
-    if (!writable.current) return 'Die Daten sind nicht aktuell. Bitte zuerst neu laden.';
+    if (!signal || signal.aborted) return operationText('operation.the_workspace_session_is_no_longer_active');
+    if (inFlight.current) return operationText('operation.cannot_move_a_change_is_already_in_progress');
+    if (!writable.current) return operationText('operation.the_data_is_not_up_to_date_reload_first');
     return '';
   }
   function applyMoves(items: Move[]) {
@@ -286,7 +288,7 @@ export function usePersistentWorkspace(
       const signal = current.current?.signal;
       if (signal && !signal.aborted) void refreshAfterRecovery(signal);
     },
-    error: error || recoveryError,
+    error: error ? formatUi(t(error), { count: documentActionLimit }) : recoveryError,
     busy,
     moveBlockReason,
     topics:
@@ -317,7 +319,7 @@ export function usePersistentWorkspace(
             outcomes: inputs.map((input): ImportOutcome => ({
               name: input.fileName,
               status: 'not-started',
-              reason: 'Ein PDF-Upload ist ungeklärt.',
+              reason: operationText('operation.a_pdf_upload_is_unresolved'),
             })),
           };
         for (const input of inputs) {
@@ -331,7 +333,7 @@ export function usePersistentWorkspace(
                 ...inputs.slice(outcomes.length).map((remaining): ImportOutcome => ({
                   name: remaining.fileName,
                   status: 'not-started',
-                  reason: 'Import abgebrochen.',
+                  reason: operationText('operation.import_cancelled'),
                 })),
               ],
             };
@@ -376,7 +378,7 @@ export function usePersistentWorkspace(
             outcomes.push({
               name: input.fileName,
               status: rejected ? 'failed' : 'unconfirmed',
-              reason: errorMessage(failure),
+              reason: errorMessage(failure, operationLanguage()),
             });
             if (rejected) continue;
             return {
@@ -643,7 +645,7 @@ async function readSnapshot(api: ApiClient, signal: AbortSignal): Promise<Snapsh
       );
       rows.push(...data.items);
       cursor = data.nextCursor;
-      if (cursor && seen.has(cursor)) throw new Error('Seitenfolge wiederholt.');
+      if (cursor && seen.has(cursor)) throw new Error(operationText('operation.page_sequence_repeated'));
       if (cursor) seen.add(cursor);
     } while (cursor);
     return rows;

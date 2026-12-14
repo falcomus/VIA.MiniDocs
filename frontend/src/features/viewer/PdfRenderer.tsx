@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Document, Page } from 'react-pdf';
 import '../pdf/pdfDocument';
@@ -19,6 +20,7 @@ export function PdfRenderer({
   readonly zoom: number;
   readonly onLoaded: (blob: Blob, pages: number) => void;
 }) {
+  const { t } = useLocale();
   const pane = useRef<HTMLDivElement>(null);
   const active = useRef<Blob | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -72,11 +74,11 @@ export function PdfRenderer({
   }, [targetKey]);
   const previous = ready && renderKey(ready) !== targetKey ? ready : null;
   return (
-    <div ref={pane} className={styles.pane} aria-label="PDF-Dokument">
+    <div ref={pane} className={styles.pane} aria-label={t('viewer.pdf_document')}>
       <Document
         file={blob}
-        loading={<p role="status">PDF wird geladen …</p>}
-        error={<p role="alert">PDF konnte nicht geladen werden.</p>}
+        loading={<p role="status">{t('viewer.loading_pdf')}</p>}
+        error={<p role="alert">{t('viewer.the_pdf_could_not_be_loaded')}</p>}
         onLoadSuccess={({ numPages }) => {
           if (active.current === blob) onLoaded(blob, numPages);
         }}
@@ -116,8 +118,8 @@ export function PdfRenderer({
                     onLoadError={() => {
                       if (key === currentTarget.current) setFailedKey(key);
                     }}
-                    loading={<p role="status">PDF-Seite wird geladen …</p>}
-                    error={<p role="alert">PDF-Seite konnte nicht dargestellt werden.</p>}
+                    loading={<p role="status">{t('viewer.loading_pdf_page')}</p>}
+                    error={<p role="alert">{t('viewer.the_pdf_page_could_not_be_displayed')}</p>}
                   />
                 </div>
               );
@@ -125,7 +127,7 @@ export function PdfRenderer({
           </div>
         )}
         {previous && failedKey === targetKey && (
-          <p role="alert">PDF-Seite konnte nicht dargestellt werden.</p>
+          <p role="alert">{t('viewer.the_pdf_page_could_not_be_displayed')}</p>
         )}
       </Document>
     </div>

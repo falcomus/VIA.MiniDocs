@@ -83,3 +83,14 @@ describe('KU-Transkriptdatei', () => {
     (text) => expect(() => parseTranscriptImport(text, 'Quelle.md')).toThrow(),
   );
 });
+
+it('accepts English and German KU headings without changing metadata or page content', () => {
+  const [entry] = parseTranscriptImport(
+    '# Meeting.pdf\nDate: 2026-12-14\nTopic: Büro\nTitle: Meeting\nTags: Projekt\n## Page 1\nText\n## Seite 2\nInhalt',
+    'English.md',
+  );
+  expect(entry.meta).toEqual({ date: '2026-12-14', topic: 'Büro', title: 'Meeting', tags: 'Projekt' });
+  expect(entry.pages).toEqual([{ page: 1, text: 'Text' }, { page: 2, text: 'Inhalt' }]);
+  expect(() => parseTranscriptImport('# A.pdf\n## Seite 1\nA\n## Page 1\nB', 'x.md')).toThrow();
+  expect(() => parseTranscriptImport('# A.pdf\n## Page 0\nA', 'x.md')).toThrow();
+});

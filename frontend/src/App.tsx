@@ -1,3 +1,4 @@
+import { formatUi } from './features/localization/messages';
 import { ImportReport } from './features/documents/ImportReport';
 import {
   ImportStructureError,
@@ -13,6 +14,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppShell, Content, Sidebar, Toolbar } from './components/AppShell';
 import { Icon } from './components/Icon';
 import trashStyles from './features/documents/TrashPanel.module.css';
+import { useLocale } from './features/localization/useLocale';
 import { topicDisplayName } from './features/topics/topicDisplayName';
 import { TopicTree } from './features/topics/TopicTree';
 import { useTopicDrag } from './features/topics/useTopicDrag';
@@ -63,7 +65,7 @@ import type { ViewerSession } from './features/viewer/viewerModel';
 import { SelectionBar } from './features/documents/SelectionBar';
 import { TagDialog } from './features/documents/TagDialog';
 import { TrashPanel } from './features/documents/TrashPanel';
-import { trashActionLimit, trashLimitMessage } from './features/documents/trashPolicy';
+import { trashActionLimit } from './features/documents/trashPolicy';
 import { documentBatchError, documentActionLimit } from './features/documents/documentBatchPolicy';
 import { DemoTrashPanel } from './features/documents/DemoTrashPanel';
 import type { TagDialogState } from './features/documents/TagDialog';
@@ -77,6 +79,7 @@ export function App({
   readonly persistent?: PersistentWorkspace;
   readonly accountActions?: ReactNode;
 } = {}) {
+  const { t, language } = useLocale();
   const isPersistent = persistent !== undefined;
   const [demoSession, setDemoSession] = useState(() => new AbortController());
   const workspaceScope = persistent?.searchSource.session ?? demoSession.signal;
@@ -224,8 +227,11 @@ export function App({
   const trashCount = persistent ? persistentTrashCount : demoTrash.length;
   const trashCountLabel =
     trashCount === null
-      ? 'Papierkorbanzahl noch nicht bestätigt'
-      : `${trashCount} Dokument${trashCount === 1 ? '' : 'e'} im Papierkorb`;
+      ? t('workspace.trash_count_not_yet_confirmed')
+      : formatUi(t('workspace.trash_count'), {
+          count: trashCount,
+          documents: t(trashCount === 1 ? 'workspace.document' : 'workspace.documents'),
+        });
   const transferData = useRef({ documents, topics, tags });
   // The channel must see the committed snapshot before the new UI can receive requests.
   useLayoutEffect(() => {
@@ -368,12 +374,12 @@ export function App({
   async function importFiles(files: readonly File[], fromPicker = false) {
     if (pendingImportFiles && !fromPicker) {
       setImportRejection(
-        'Weitere Dateien wurden nicht übernommen. Schließe zuerst den Importdialog.',
+        t('operation.no_further_files_were_accepted_close_the_import_dialog_first'),
       );
       return;
     }
     if (archiveBusyRef.current || viewer || dialog || tagDialog) {
-      workspace.setMessage('Schließe den offenen Dialog oder warte auf den laufenden Vorgang.');
+      workspace.setMessage(t('operation.close_the_open_dialog_or_wait_for_the_current_operation_to_finish'));
       return;
     }
     const focus = fromPicker
@@ -474,7 +480,7 @@ export function App({
       let blockedByTranscript = false;
       for (const { file, entries } of prepared) {
         if (controller.signal.aborted) {
-          record(file, 'aborted', 'Import abgebrochen.');
+          record(file, 'aborted', t('operation.import_cancelled'));
           continue;
         }
         if (blocked) {
@@ -482,8 +488,8 @@ export function App({
             file,
             'not-started',
             blockedByTranscript
-              ? 'Der vorherige Transkriptimport muss geklärt werden.'
-              : 'Ein PDF-Upload ist ungeklärt oder konnte nicht gestartet werden.',
+              ? t('operation.the_previous_transcript_import_must_be_resolved')
+              : t('operation.a_pdf_upload_is_unresolved_or_could_not_be_started'),
           );
           continue;
         }
@@ -496,7 +502,7 @@ export function App({
               name: origin(file).name + ' → ' + entry.fileName,
               status: 'pending',
               reason:
-                'Das mitgelieferte PDF wurde nicht erfolgreich importiert. Bitte prüfe die Datei und importiere sie mit dem Transkript erneut.',
+                t('operation.the_accompanying_pdf_was_not_imported_successfully_check_the_file_and_import_it_again_with_the_transcript'),
             });
         }
         if (!safe.length) continue;
@@ -516,7 +522,7 @@ export function App({
             safe.map((entry): ImportOutcome => ({
               name: entry.fileName,
               status: 'not-started',
-              reason: 'Der Transkriptimport konnte nicht bestätigt werden.',
+              reason: t('operation.the_transcript_import_could_not_be_confirmed'),
             }))) {
             results.push({
               ...outcome,
@@ -591,10 +597,10 @@ export function App({
           }
           if (!assigned && !signal.aborted)
             results.push({
-              name: 'Vorgemerkte Transkripte',
-              source: 'Importprüfung',
+              name: t('operation.pending_transcripts'),
+              source: t('operation.import_review'),
               status: 'unconfirmed',
-              reason: 'Die Prüfung konnte nicht bestätigt werden. Bitte prüfe den Importeingang.',
+              reason: t('operation.the_review_could_not_be_confirmed_check_pending_imports'),
             });
         }
       }
@@ -605,7 +611,7 @@ export function App({
               source: name,
               name,
               status: 'skipped',
-              reason: 'Keine importierbaren Inhalte gefunden.',
+              reason: t('operation.no_importable_content_found'),
             })),
       );
       setImportPreferredTargets(preferredTargets);
@@ -641,8 +647,8 @@ export function App({
         return;
       }
       const reason =
-        failure instanceof Error ? failure.message : 'Import konnte nicht vorbereitet werden.';
-      const source = failure instanceof ImportStructureError ? failure.source : 'Importprüfung';
+        failure instanceof Error ? failure.message : t('operation.the_import_could_not_be_prepared');
+      const source = failure instanceof ImportStructureError ? failure.source : t('operation.import_review');
       setImportResults([
         { source, name: source, status: 'failed', reason },
         ...results,
@@ -693,7 +699,7 @@ export function App({
           ? {
               ...row,
               status: 'aborted',
-              reason: 'Dialog vor dem Import geschlossen.',
+              reason: t('operation.the_dialog_was_closed_before_import'),
               awaitingConfirmation: false,
             }
           : row,
@@ -703,7 +709,7 @@ export function App({
 
   async function downloadDocuments(topicId?: TopicId, documentId?: string) {
     if (archiveBusyRef.current) {
-      workspace.setMessage('Ein Import oder Download wird bereits verarbeitet.');
+      workspace.setMessage(t('operation.an_import_or_download_is_already_being_processed'));
       return;
     }
     const selected = workspace.visible.filter((item) =>
@@ -711,7 +717,7 @@ export function App({
     );
     if (topicId === undefined && !selected.length) return;
     if (topicId === undefined && selected.length > documentActionLimit) {
-      workspace.setMessage('Für einen ZIP-Export sind höchstens 100 Dokumente zulässig.');
+      workspace.setMessage(t('operation.a_zip_export_may_contain_at_most_100_documents'));
       return;
     }
     const controller = new AbortController();
@@ -732,18 +738,18 @@ export function App({
       const exportDocuments = topicArchive?.documents ?? selected;
       if (!exportDocuments.length) {
         workspace.setMessage(
-          'Dieses Thema einschließlich seiner Unterthemen enthält keine Dokumente.',
+          t('operation.this_topic_and_its_subtopics_contain_no_documents'),
         );
         return;
       }
       if (!topicArchive && exportDocuments.length === 1) {
         const document = exportDocuments[0];
         if (!document.fileName)
-          throw new Error('Für das ausgewählte Dokument fehlt der Dateiname.');
+          throw new Error(t('operation.the_selected_document_has_no_filename'));
         const pdf = await readDocumentPdf(document, signal);
         signal.throwIfAborted();
         showDownloadedBlob(pdf, document.fileName);
-        workspace.setMessage('PDF-Download vorbereitet.');
+        workspace.setMessage(t('operation.pdf_download_prepared'));
       } else {
         const { createDocumentArchive } = await import('./features/documents/documentArchive');
         const sources = prepareArchiveExportSources(
@@ -758,7 +764,7 @@ export function App({
         showDownloadedBlob(blob, archiveDownloadName(topicArchive?.topic.name ?? 'Auswahl'));
         workspace.setMessage(
           [
-            'ZIP-Export vorbereitet.',
+            t('operation.zip_export_prepared'),
             ...renames.map(({ original, exported }) => `${original} → ${exported}`),
           ].join(' '),
         );
@@ -768,7 +774,7 @@ export function App({
         workspace.setMessage(
           failure instanceof Error
             ? failure.message
-            : 'Der Download konnte nicht vorbereitet werden.',
+            : t('operation.the_download_could_not_be_prepared'),
         );
     } finally {
       if (archiveController.current === controller) {
@@ -856,7 +862,7 @@ export function App({
   function moveToTrash(items: { id: string; etag?: string }[]) {
     if (persistent?.busy || trashBusyRef.current || workspaceScope.aborted) return;
     if (items.length > trashActionLimit) {
-      workspace.setMessage(trashLimitMessage);
+      workspace.setMessage(documentBatchError(items.length, language));
       return;
     }
     if (!persistent) {
@@ -879,14 +885,14 @@ export function App({
       if (!result) return;
       workspace.clear();
       workspace.setMessage(
-        `${result.changed} Dokumente im Papierkorb.${result.failed.length ? ` ${result.failed.length} nicht bestätigt.` : ''}`,
+        formatUi(t('operation.count_documents_in_the_trash_suffix'), { count: result.changed, suffix: result.failed.length ? ' ' + formatUi(t('operation.not_confirmed_count'), { count: result.failed.length }) : '' }),
       );
     });
   }
   function resetDemo() {
     if (
       persistent ||
-      !window.confirm('Demo-Daten neu laden? Lokale Änderungen und Importe gehen verloren.')
+      !window.confirm(t('operation.reload_demo_data_local_changes_and_imports_will_be_lost'))
     )
       return;
     transferChannel.current?.postMessage({ kind: 'document-unavailable', owner });
@@ -930,14 +936,14 @@ export function App({
     dialog && 'id' in dialog ? topics.find((topic) => topic.id === dialog.id) : undefined;
   const deleteReason =
     dialog?.kind === 'delete'
-      ? topicDeleteBlockReason(topics, [...documents, ...demoTrash], dialog.id)
+      ? topicDeleteBlockReason(topics, [...documents, ...demoTrash], dialog.id, language)
       : null;
 
   function openDocument(id: string, forceTab = false) {
     const doc = workspace.visible.find((item) => item.id === id);
     if (!doc) return;
     if (persistent && !doc.demoUrl) {
-      workspace.setMessage('PDF-Dateien sind in diesem Ausbaustand noch nicht verfügbar.');
+      workspace.setMessage(t('operation.pdf_files_are_not_yet_available_in_this_version'));
       return;
     }
     const hits = Object.fromEntries(
@@ -946,7 +952,7 @@ export function App({
     const hit = hits[id];
     if (forceTab || opening.mode === 'tab') {
       if (!openViewerTab(id, startPage(doc, hit), hit?.term, owner))
-        workspace.setMessage('Der Dokument-Tab konnte nicht geöffnet werden.');
+        workspace.setMessage(t('viewer.the_document_tab_could_not_be_opened'));
       return;
     }
     const active = document.activeElement;
@@ -960,7 +966,7 @@ export function App({
     setViewer({ id, ids: workspace.visible.map((item) => item.id), hits });
   }
   function openTags(next: TagDialogState) {
-    const problem = next.kind === 'picker' ? documentBatchError(next.ids.length) : '';
+    const problem = next.kind === 'picker' ? documentBatchError(next.ids.length, language) : '';
     if (problem) {
       workspace.setMessage(problem);
       return;
@@ -976,7 +982,7 @@ export function App({
     setTagDialog(null);
   }
   function openDialog(next: TopicDialogState) {
-    const problem = next.kind === 'documents' ? documentBatchError(next.ids.length) : '';
+    const problem = next.kind === 'documents' ? documentBatchError(next.ids.length, language) : '';
     if (problem) {
       workspace.setMessage(problem);
       return;
@@ -1023,12 +1029,12 @@ export function App({
     );
     (
       target ??
-      document.querySelector<HTMLButtonElement>('[aria-label="Neues Thema auf oberster Ebene"]')
+      document.querySelector<HTMLButtonElement>('[data-new-root-topic]')
     )?.focus();
   }, [dialog, tagDialog, viewer, pendingImportFiles, documents, workspace.selected.length]);
 
   function rejectMove() {
-    const problem = 'Ein Thema kann nicht dorthin verschoben werden.';
+    const problem = t('operation.a_topic_cannot_be_moved_there');
     setDialogError(problem);
     workspace.setMessage(problem);
   }
@@ -1043,7 +1049,7 @@ export function App({
       return true;
     }
     const source = topics.find((topic) => topic.id === id)!;
-    const problem = topicNameError(topics, source.name, parentId, id);
+    const problem = topicNameError(topics, source.name, parentId, id, language);
     if (problem) {
       setDialogError(problem);
       workspace.setMessage(problem);
@@ -1052,12 +1058,12 @@ export function App({
     setTopics((previous) =>
       previous.map((topic) => (topic.id === id ? { ...topic, parentId } : topic)),
     );
-    workspace.setMessage('Thema verschoben.');
+    workspace.setMessage(t('operation.topic_moved'));
     return true;
   }
   function submit(value: string) {
     if (!dialog) return;
-    const problem = dialog.kind === 'documents' ? documentBatchError(dialog.ids.length) : '';
+    const problem = dialog.kind === 'documents' ? documentBatchError(dialog.ids.length, language) : '';
     if (problem) {
       setDialogError(problem);
       return;
@@ -1093,14 +1099,14 @@ export function App({
     }
     if (dialog.kind === 'documents') {
       if (!topics.some((topic) => topic.id === value)) {
-        setDialogError('Das gewählte Ziel ist nicht zulässig.');
+        setDialogError(t('operation.the_selected_destination_is_not_allowed'));
         return;
       }
       workspace.move(dialog.ids, value);
     } else if (dialog.kind === 'new') {
       const parent = dialog.parentId && topics.find((topic) => topic.id === dialog.parentId);
       if (!value.trim() || (dialog.parentId !== null && (!parent || parent.systemKey))) return;
-      const problem = topicNameError(topics, value, dialog.parentId);
+      const problem = topicNameError(topics, value, dialog.parentId, undefined, language);
       if (problem) {
         setDialogError(problem);
         return;
@@ -1110,7 +1116,7 @@ export function App({
       navigate(id);
     } else if (dialog.kind === 'rename') {
       if (!dialogTopic || dialogTopic.systemKey || !value.trim()) return;
-      const problem = topicNameError(topics, value, dialogTopic.parentId, dialog.id);
+      const problem = topicNameError(topics, value, dialogTopic.parentId, dialog.id, language);
       if (problem) {
         setDialogError(problem);
         return;
@@ -1124,9 +1130,9 @@ export function App({
       if (!moveTopic(dialog.id, value || null)) return;
       fallbackFocus.current = value || 'unassigned';
     } else {
-      const reason = topicDeleteBlockReason(topics, [...documents, ...demoTrash], dialog.id);
+      const reason = topicDeleteBlockReason(topics, [...documents, ...demoTrash], dialog.id, language);
       if (reason || !dialogTopic) {
-        setDialogError(reason ?? 'Dieses Thema existiert nicht mehr.');
+        setDialogError(reason ?? t('operation.this_topic_no_longer_exists'));
         return;
       }
       fallbackFocus.current = dialogTopic.parentId ?? 'unassigned';
@@ -1155,7 +1161,7 @@ export function App({
       visibleIds={workspace.visible.map((doc) => doc.id)}
       onAssign={(ids, id, on) => workspace.setTag(ids, id, on)}
       onSave={(tag, mode, selected) => {
-        const problem = selected ? documentBatchError(selected.length) : '';
+        const problem = selected ? documentBatchError(selected.length, language) : '';
         if (problem) {
           workspace.setMessage(problem);
           return Promise.resolve(false);
@@ -1170,7 +1176,7 @@ export function App({
             tag.id,
             true,
           );
-        else workspace.setMessage('Tag gespeichert.');
+        else workspace.setMessage(t('viewer.tag_saved'));
       }}
       onDelete={(id, expectedEtag) => {
         if (persistent) {
@@ -1198,7 +1204,7 @@ export function App({
   );
   const movedCount = workspace.undo?.size ?? 0;
   const moveNotice =
-    movedCount === 1 ? '1 Dokument verschoben' : `${movedCount} Dokumente verschoben`;
+    movedCount === 1 ? t('operation.1_document_moved') : formatUi(t('operation.count_documents_moved'), { count: movedCount });
   const importReport =
     importResults.length > 0 ? (
       <ImportReport
@@ -1232,7 +1238,7 @@ export function App({
       onImport={(files) => importRef.current(Array.from(files))}
       onTranscriptImport={() => {
         if (archiveBusyRef.current) {
-          workspace.setMessage('Bitte warte, bis die PDFs verarbeitet sind.');
+          workspace.setMessage(t('operation.wait_until_the_pdfs_have_been_processed'));
           return;
         }
         setImportRejection('');
@@ -1384,14 +1390,14 @@ export function App({
               type="button"
               data-trash-drop-target
               className={trashStyles.navigation}
-              aria-label="Papierkorb"
+              aria-label={t('workspace.trash')}
               aria-describedby="trash-navigation-count"
               aria-current={trashOpen ? 'page' : undefined}
               data-filled={trashCount !== null && trashCount > 0}
               data-drop-active={documentDrag.trashTarget}
               title={
                 persistent && trashCount !== null && !trashOpen
-                  ? `Zuletzt bestätigt: ${trashCountLabel}`
+                  ? formatUi(t('workspace.last_confirmed'), { label: trashCountLabel })
                   : trashCountLabel
               }
               onDragOver={(event) => {
@@ -1422,13 +1428,13 @@ export function App({
               }}
             >
               <Icon name="trash" />
-              <span>Papierkorb</span>
+              <span>{t('workspace.trash')}</span>
               <span className={trashStyles.navigationCount} aria-hidden="true">
                 {trashCount ?? '?'}
               </span>
               <span id="trash-navigation-count" className={trashStyles.visuallyHidden}>
                 {persistent && trashCount !== null && !trashOpen
-                  ? `Zuletzt bestätigt: ${trashCountLabel}`
+                  ? formatUi(t('workspace.last_confirmed'), { label: trashCountLabel })
                   : trashCountLabel}
               </span>
             </button>
@@ -1473,11 +1479,16 @@ export function App({
             view={view}
             onViewChange={setView}
             title={
-              path.at(-1) ? topicDisplayName(path.at(-1)!, documentTopicIds) : 'Unbekanntes Thema'
+              path.at(-1)
+                ? topicDisplayName(path.at(-1)!, documentTopicIds, language)
+                : t('workspace.unknown_topic')
             }
             ancestors={path
               .slice(0, -1)
-              .map((topic) => ({ ...topic, name: topicDisplayName(topic, documentTopicIds) }))}
+              .map((topic) => ({
+                ...topic,
+                name: topicDisplayName(topic, documentTopicIds, language),
+              }))}
             onNavigate={navigate}
             onSelectAll={
               !workspace.selected.length && workspace.visible.length > 0
@@ -1491,14 +1502,17 @@ export function App({
                 <>
                   <strong role="status">
                     {workspace.remoteSearch.loading
-                      ? 'Suche läuft …'
+                      ? t('workspace.searching')
                       : workspace.remoteSearch.error
-                        ? 'Suche fehlgeschlagen'
-                        : `${workspace.visible.length} Treffer auf Seite ${workspace.remoteSearch.pageNumber}`}
+                        ? t('workspace.search_failed')
+                        : formatUi(t('workspace.result_page'), {
+                            count: workspace.visible.length,
+                            page: workspace.remoteSearch.pageNumber,
+                          })}
                   </strong>
                   <button
                     type="button"
-                    aria-label="Vorherige Trefferseite"
+                    aria-label={t('workspace.previous_results_page')}
                     disabled={!workspace.remoteSearch.hasPrevious || workspace.remoteSearch.loading}
                     onClick={() => {
                       navigationRevision.current++;
@@ -1506,11 +1520,11 @@ export function App({
                       workspace.remoteSearch?.previous();
                     }}
                   >
-                    Zurück
+                    {t('workspace.back')}
                   </button>
                   <button
                     type="button"
-                    aria-label="Nächste Trefferseite"
+                    aria-label={t('workspace.next_results_page')}
                     disabled={!workspace.remoteSearch.hasNext || workspace.remoteSearch.loading}
                     onClick={() => {
                       navigationRevision.current++;
@@ -1518,14 +1532,16 @@ export function App({
                       workspace.remoteSearch?.next();
                     }}
                   >
-                    Weiter
+                    {t('workspace.next')}
                   </button>
                 </>
               ) : (
-                <strong>{workspace.visible.length} Treffer</strong>
+                <strong>
+                  {workspace.visible.length} {t('workspace.results')}
+                </strong>
               )}
               <button onClick={() => changeSearch({ ...emptySearch, mode: search.criteria.mode })}>
-                Suche beenden
+                {t('workspace.end_search')}
               </button>
             </div>
           )}
@@ -1571,10 +1587,10 @@ export function App({
                   setImportController(null);
                 }}
               >
-                Import abbrechen
+                {t('workspace.cancel_import')}
               </button>
             )}
-            <span role="status" aria-label="Statusmeldung" className={styles.notice}>
+            <span role="status" aria-label={t('workspace.status_message')} className={styles.notice}>
               {workspace.message}
             </span>
 
@@ -1588,14 +1604,14 @@ export function App({
                     workspace.remoteSearch?.retry();
                   }}
                 >
-                  Suche erneut ausführen
+                  {t('workspace.retry_search')}
                 </button>
               </p>
             )}
             {persistent?.error && (
               <p role="alert">
                 {persistent.error}{' '}
-                <button onClick={() => void persistent.reload()}>Neu laden</button>
+                <button onClick={() => void persistent.reload()}>{t('workspace.reload')}</button>
               </p>
             )}
             {movedCount > 0 && (
@@ -1613,14 +1629,14 @@ export function App({
                     workspace.undoMove();
                   }}
                 >
-                  Rückgängig
+                  {t('workspace.undo')}
                 </button>
               </div>
             )}
           </div>
           <Content>
             <section
-              aria-label="Dokumentübersicht"
+              aria-label={t('workspace.document_overview')}
               onKeyDown={(event) => {
                 if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
                   event.preventDefault();

@@ -1,6 +1,8 @@
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useState } from 'react';
 import type { components, paths } from '../../../../backend/contracts/fixture.generated';
-import { ApiError, errorMessage } from '../auth/api';
+import type { MessageKey } from '../localization/messages';
+import { ApiError, errorMessageKey } from '../auth/api';
 import type { ApiClient } from '../auth/api';
 import type { SearchState } from './useSearchState';
 
@@ -40,11 +42,12 @@ interface ReadResult {
   readonly cursor: string;
   readonly attempt: number;
   readonly page: Page | null;
-  readonly error: string;
+  readonly error: MessageKey | '';
 }
 
 /** One server-ordered page at a time; superseded requests cannot populate a new query or session. */
 export function usePersistentSearch(source: SearchSource | undefined, path: string | null) {
+  const { t } = useLocale();
   const [navigation, setNavigation] = useState<Navigation>(() => ({
     source,
     path,
@@ -75,7 +78,7 @@ export function usePersistentSearch(source: SearchSource | undefined, path: stri
           },
           (failure: unknown) => {
             if (signal.aborted || source.session.aborted) return;
-            setRead({ source, path, cursor, attempt, page: null, error: errorMessage(failure) });
+            setRead({ source, path, cursor, attempt, page: null, error: errorMessageKey(failure) });
             if (
               failure instanceof ApiError &&
               (failure.status === 401 || failure.code === 'forbidden')
@@ -112,7 +115,7 @@ export function usePersistentSearch(source: SearchSource | undefined, path: stri
   return {
     active,
     loading: active && !result,
-    error: repeated ? 'Die Seitenfolge der Suche wiederholt sich.' : (result?.error ?? ''),
+    error: repeated ? t('operation.the_search_page_sequence_repeats') : (result?.error ? t(result.error) : ''),
     items: repeated ? emptyItems : (result?.page?.items ?? emptyItems),
     pageNumber: cursors.length + 1,
     hasNext: !!nextCursor && !repeated,

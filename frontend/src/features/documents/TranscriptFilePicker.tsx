@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/useLocale';
 import { useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import styles from './PendingTranscriptDialog.module.css';
@@ -13,6 +14,7 @@ export function TranscriptFilePicker({
   onChoose: (files: readonly File[]) => void;
   onImport?: () => void;
 }) {
+  const { t } = useLocale();
   const input = useRef<HTMLInputElement>(null);
   const [dragDepth, setDragDepth] = useState(0);
   return (
@@ -29,16 +31,16 @@ export function TranscriptFilePicker({
       onDragEnd={() => setDragDepth(0)}
       onDrop={() => setDragDepth(0)}
     >
-      <legend>{onImport ? 'Neue Transkriptdateien' : 'Neue Importdateien'}</legend>
+      <legend>{onImport ? t('imports.new_transcript_files') : t('imports.new_import_files')}</legend>
       <p>
         {onImport
-          ? 'Dateien hier ablegen oder auswählen (MD, MARKDOWN, TXT).'
-          : 'Dateien hier ablegen oder auswählen (PDF, ZIP, MD, MARKDOWN, TXT).'}
+          ? t('imports.drop_or_select_files_here_md_markdown_txt')
+          : t('imports.drop_or_select_files_here_pdf_zip_md_markdown_txt')}
       </p>
       <input
         ref={input}
         className={styles.hiddenPicker}
-        aria-label="Dateien (.md, .markdown, .txt)"
+        aria-label={t('imports.files_md_markdown_txt')}
         tabIndex={-1}
         type="file"
         multiple
@@ -55,7 +57,7 @@ export function TranscriptFilePicker({
           type="button"
           onClick={() => input.current?.click()}
         >
-          <Icon name="file" /> Dateien auswählen
+          <Icon name="file" />{' '}{t('imports.select_files')}
         </button>
         {onImport && (
           <button
@@ -64,7 +66,7 @@ export function TranscriptFilePicker({
             disabled={!files.length}
             onClick={onImport}
           >
-            Importieren
+            {t('imports.import')}
           </button>
         )}
       </div>

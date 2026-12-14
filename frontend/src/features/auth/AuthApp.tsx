@@ -1,21 +1,22 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useTheme } from '../settings/useTheme';
 import { AdminPanel } from './AdminPanel';
-import { ApiClient, ApiError, errorMessage } from './api';
+import { ApiClient, ApiError, errorMessageKey } from './api';
+import { useLocale } from '../localization/useLocale';
+import { LanguageSelector } from '../localization/LanguageSelector';
+import type { MessageKey } from '../localization/messages';
 import type { Login, Registration, Session } from './api';
 import { AppHeader } from '../../components/AppHeader';
 import { Icon } from '../../components/Icon';
 import styles from './AuthApp.module.css';
 import { clearUploadRecovery, uploadScope } from '../documents/uploadRecovery';
 
-const signedInInviteNotice =
-  'Du bist bereits angemeldet. Melde dich ab und öffne den Einladungslink erneut, um ein neues Konto zu erstellen.';
-
 const PersistentApp = lazy(() =>
   import('../documents/PersistentApp').then(({ PersistentApp }) => ({ default: PersistentApp })),
 );
 
 export function AuthApp() {
+  const { t } = useLocale();
   const [api] = useState(() => new ApiClient());
   const [sessionView, updateSession] = useState<{ session: Session; generation: number } | null>(
     null,
@@ -34,8 +35,8 @@ export function AuthApp() {
   const [register, setRegister] = useState(false);
   const [linkToken, setLinkToken] = useState('');
   const inviteDuringSessionCheck = useRef(false);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const [error, setError] = useState<MessageKey | ''>('');
+  const [message, setMessage] = useState<MessageKey | ''>('');
   const [showAdministration, setShowAdministration] = useState(false);
   const [busy, setBusy] = useState(false);
   const [logoutUnknown, setLogoutUnknown] = useState(false);
@@ -63,7 +64,7 @@ export function AuthApp() {
         window.location.pathname + window.location.search,
       );
       if (session) {
-        setMessage(signedInInviteNotice);
+        setMessage('auth.alreadySignedIn');
         return;
       }
       if (submission.current || logoutLocked.current) return;
@@ -72,11 +73,7 @@ export function AuthApp() {
       setRegister(true);
       setLinkToken(valid ? token : '');
       setMessage('');
-      setError(
-        valid
-          ? ''
-          : 'Der Einladungslink ist ungültig. Du kannst einen Einladungsschlüssel manuell eingeben.',
-      );
+      setError(valid ? '' : 'auth.invalidInvite');
     }
     consumeInvite();
     window.addEventListener('hashchange', consumeInvite);
@@ -138,7 +135,7 @@ export function AuthApp() {
             }
             if (!result.data.roles.includes('ADMINISTRATOR')) setShowAdministration(false);
           }
-          if (inviteDuringSessionCheck.current) setMessage(signedInInviteNotice);
+          if (inviteDuringSessionCheck.current) setMessage('auth.alreadySignedIn');
           setLinkToken('');
           setRegister(false);
           setSession({ session: result.data, generation });
@@ -149,9 +146,7 @@ export function AuthApp() {
           pendingPoll &&
           !(failure instanceof ApiError && (failure.status === 401 || failure.status === 403))
         ) {
-          setError(
-            'Der Einrichtungsstatus ist momentan nicht erreichbar. Er wird automatisch erneut geprüft.',
-          );
+          setError('auth.statusUnavailable');
           return;
         }
         if (preserveWorkspace || pendingPoll) {
@@ -160,7 +155,7 @@ export function AuthApp() {
           setMessage('');
         }
         if (failure instanceof ApiError && failure.status === 401) clearUploadRecovery();
-        else setError(errorMessage(failure));
+        else setError(errorMessageKey(failure));
         setSession(null);
       } finally {
         if (generation === epoch.current) inviteDuringSessionCheck.current = false;
@@ -254,9 +249,7 @@ export function AuthApp() {
         api.reset();
         setLinkToken('');
         setRegister(false);
-        setMessage(
-          'Registrierung abgeschlossen. Bitte melde dich an. Dein Speicher wird automatisch eingerichtet.',
-        );
+        setMessage('auth.registered');
       } else {
         const result = await api.request<Session>('/api/v1/session/login', 'POST', login);
         if (generation !== epoch.current) return;
@@ -276,10 +269,10 @@ export function AuthApp() {
             failure instanceof ApiError &&
             failure.status === 400 &&
             failure.code === 'validation_failed'
-            ? 'Die Registrierung wurde abgelehnt. Prüfe das vollständige Einladungstoken, den Benutzernamen und die Passwortregeln.'
+            ? 'auth.registrationRejected'
             : !(failure instanceof ApiError)
-              ? 'Die Verbindung zum MiniDocs-Backend ist fehlgeschlagen. Prüfe, ob MiniDocs gestartet ist, bevor du es erneut versuchst.'
-              : errorMessage(failure),
+              ? 'auth.backendUnavailable'
+              : errorMessageKey(failure),
         );
       }
     } finally {
@@ -323,7 +316,7 @@ export function AuthApp() {
       } else {
         clear();
         setLogoutUnknown(true);
-        setError(errorMessage(failure));
+        setError(errorMessageKey(failure));
       }
     } finally {
       if (generation === epoch.current) setBusy(false);
@@ -350,7 +343,7 @@ export function AuthApp() {
       <div className={styles.headerAccount}>
         {session.roles.includes('ADMINISTRATOR') && (
           <button type="button" onClick={() => setShowAdministration(true)}>
-            Administration
+            {t('common.administration')}
           </button>
         )}
         <span className={styles.accountName}>
@@ -358,18 +351,18 @@ export function AuthApp() {
           {session.displayName}
         </span>
         <button className={styles.logout} type="button" disabled={busy} onClick={() => void logout()}>
-          <Icon name="logout" /> Abmelden
+          <Icon name="logout" /> {t('common.logout')}
         </button>
       </div>
     );
     return (
       <>
-        {loading && <p role="status">Sitzung wird geprüft …</p>}
-        {!loading && message && <p role="status">{message}</p>}
+        {loading && <p role="status">{t('auth.sessionChecking')}</p>}
+        {!loading && message && <p role="status">{t(message)}</p>}
         <div hidden={loading} style={loading ? undefined : { display: 'contents' }}>
           <Suspense
             fallback={
-              <p role="status">Dein Workspace ist aktiv. Die Dokumentübersicht wird geladen.</p>
+              <p role="status">{t('auth.workspaceLoading')}</p>
             }
           >
             <PersistentApp
@@ -389,28 +382,29 @@ export function AuthApp() {
 
   return (
     <main className={styles.page}>
-      <AppHeader subtitle="Notizen-Archiv">
+      <AppHeader subtitle={t('common.archive')}>
         <label className={styles.theme}>
-          Darstellung{' '}
+          {t('common.appearance')}{' '}
           <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-            <option value="system">System</option>
-            <option value="light">Hell</option>
-            <option value="dark">Dunkel</option>
+            <option value="system">{t('common.system')}</option>
+            <option value="light">{t('common.light')}</option>
+            <option value="dark">{t('common.dark')}</option>
           </select>
         </label>
+        <LanguageSelector />
       </AppHeader>
       <div className={`${styles.content}${session ? '' : ` ${styles.authContent}`}`}>
         {!session && <AuthArtwork />}
         {loading ? (
-          <p role="status">Sitzung wird geprüft …</p>
+          <p role="status">{t('auth.sessionChecking')}</p>
         ) : logoutUnknown ? (
           <section className={`${styles.card} ${styles.loginCard}`}>
             <AuthBrand />
-            <h1>Abmeldung wird geprüft</h1>
-            <p>Die serverseitige Abmeldung wurde noch nicht bestätigt.</p>
+            <h1>{t('auth.logoutChecking')}</h1>
+            <p>{t('auth.logoutUnconfirmed')}</p>
             {error && (
               <p role="alert" className={styles.error}>
-                {error}
+                {t(error)}
               </p>
             )}
             <button
@@ -420,47 +414,46 @@ export function AuthApp() {
                 setRegister(false);
               }}
             >
-              Erneut anmelden
+              {t('auth.signInAgain')}
             </button>
           </section>
         ) : session ? (
           <>
             <section className={styles.card}>
               <div className={styles.row}>
-                <h1>Willkommen, {session.displayName}</h1>
+                <h1>{t('auth.welcome')} {session.displayName}</h1>
                 <button disabled={busy} onClick={() => void logout()}>
-                  Abmelden
+                  {t('common.logout')}
                 </button>
               </div>
               {session.workspaceStatus === 'pending' && (
                 <>
                   <p role="status">
-                    Dein Workspace wird eingerichtet. Der Speicher wird automatisch verbunden.
+                    {t('auth.workspacePending')}
                   </p>
                   <p className={styles.hint}>
-                    Sobald die Einrichtung abgeschlossen ist, öffnet sich die Dokumentübersicht. Du
-                    brauchst keine weitere Einladung.
+                    {t('auth.workspacePendingHint')}
                   </p>
                 </>
               )}
               {session.workspaceStatus === 'suspended' && (
-                <p>Dein Workspace ist gesperrt. Bitte wende dich an die Administration.</p>
+                <p>{t('auth.workspaceSuspended')}</p>
               )}
               {session.workspaceStatus === 'active' && (
                 <button type="button" onClick={() => setShowAdministration(false)}>
-                  Dokumentübersicht
+                  {t('auth.documentOverview')}
                 </button>
               )}
               {session.workspaceId === null && (
-                <p>Dieses Administrationskonto hat keinen privaten Workspace.</p>
+                <p>{t('auth.adminOnly')}</p>
               )}
             </section>
             {error && (
               <p role="alert" className={styles.error}>
-                {error}
+                {t(error)}
               </p>
             )}
-            {message && <p role="status">{message}</p>}
+            {message && <p role="status">{t(message)}</p>}
             {sessionView && session.roles.includes('ADMINISTRATOR') && (
               <AdminPanel
                 key={`${session.userId}:${sessionView.generation}`}
@@ -474,19 +467,19 @@ export function AuthApp() {
           <section className={`${styles.card} ${styles.loginCard}`}>
             <AuthBrand />
             <div className={styles.authIntro}>
-              <h1>{register ? 'Mit Einladung registrieren' : 'Anmelden'}</h1>
+              <h1>{register ? t('auth.registerWithInvite') : t('common.login')}</h1>
               <p>
                 {register
-                  ? 'Erstelle deinen persönlichen Zugang zu MiniDocs.'
-                  : 'Dein Zugang zum digitalen Dokumentenarchiv.'}
+                  ? t('auth.registrationIntro')
+                  : t('auth.loginIntro')}
               </p>
             </div>
             {error && (
               <p role="alert" className={styles.error}>
-                {error}
+                {t(error)}
               </p>
             )}
-            {message && <p role="status">{message}</p>}
+            {message && <p role="status">{t(message)}</p>}
             <form
               key={register ? 'register' : 'login'}
               onSubmit={(e) => void submit(e)}
@@ -494,7 +487,7 @@ export function AuthApp() {
             >
               {register && !linkToken && (
                 <label>
-                  Einladungstoken
+                  {t('auth.inviteToken')}
                   <input
                     ref={initialInput}
                     name="token"
@@ -508,11 +501,11 @@ export function AuthApp() {
               )}
               {register && !linkToken && (
                 <p id="registration-token-hint" className={styles.hint}>
-                  Das Einladungstoken besteht aus 43 Zeichen. Bitte vollständig einfügen.
+                  {t('auth.inviteHint')}
                 </p>
               )}
               <label>
-                Benutzername
+                {t('common.userName')}
                 <input
                   ref={register && !linkToken ? undefined : initialInput}
                   name="userName"
@@ -522,7 +515,7 @@ export function AuthApp() {
                 />
               </label>
               <label>
-                Passwort
+                {t('common.password')}
                 <input
                   name="password"
                   type="password"
@@ -535,11 +528,11 @@ export function AuthApp() {
               </label>
               {register && (
                 <p id="registration-password-hint" className={styles.hint}>
-                  12 bis 128 Zeichen. Kein häufig verwendetes Passwort und nicht der Benutzername.
+                  {t('auth.passwordHint')}
                 </p>
               )}
               <button className={styles.primary} disabled={busy}>
-                {register ? 'Registrieren' : 'Anmelden'}
+                {register ? t('auth.register') : t('common.login')}
               </button>
             </form>
             <button
@@ -554,7 +547,7 @@ export function AuthApp() {
                 api.reset();
               }}
             >
-              {register ? 'Zur Anmeldung' : 'Mit Einladung registrieren'}
+              {register ? t('auth.backToLogin') : t('auth.registerWithInvite')}
             </button>
           </section>
         )}

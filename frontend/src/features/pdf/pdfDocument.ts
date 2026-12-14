@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 import { pdfjs } from 'react-pdf';
 
 // The viewer and import use the same locked PDF.js worker through Vite.
@@ -17,7 +18,7 @@ export async function readPdfPageCount(blob: Blob): Promise<number> {
   try {
     const document = await task.promise;
     if (!Number.isSafeInteger(document.numPages) || document.numPages < 1)
-      throw new Error('PDF enthält keine lesbaren Seiten');
+      throw new Error(operationText('operation.the_pdf_contains_no_readable_pages'));
     return document.numPages;
   } finally {
     await task.destroy();

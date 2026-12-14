@@ -1,3 +1,6 @@
+import { formatDocumentDate } from './documentDate';
+import { formatUi } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { archiveNameKey } from './archivePolicy';
 import { useState as useSelectionNotice } from 'react';
 import { importSkipReason, registerLocalTranscript } from './importResult';
@@ -47,6 +50,7 @@ export function DemoTranscriptDialog({
   onProcessFiles?: (files: readonly File[]) => void;
   onClose: () => void;
 }) {
+  const { t, language } = useLocale();
   const [selectionNotice, setSelectionNotice] = useSelectionNotice('');
   const [fileSelection, setFileSelection] = useState({ scope: scopeKey, files: initialFiles });
   const files = fileSelection.scope === scopeKey ? fileSelection.files : [];
@@ -128,7 +132,7 @@ export function DemoTranscriptDialog({
         }
       }
     } catch (failure) {
-      const reason = failure instanceof Error ? failure.message : 'Import fehlgeschlagen.';
+      const reason = failure instanceof Error ? failure.message : t('imports.import_failed');
       errors.push(reason);
       for (const file of files)
         outcomes.set(file, [{ name: file.name, status: 'not-started', reason }]);
@@ -142,7 +146,7 @@ export function DemoTranscriptDialog({
     for (const [file, entries] of outcomes) onImportResult?.(file, entries);
     setFileSelection({ scope: loadScope, files: [] });
     setMessage(
-      [`${added.length} Transkript${added.length === 1 ? '' : 'e'} eingelesen.`, ...errors].join(
+      [formatUi(t(added.length === 1 ? 'imports.read_one' : 'imports.read_many'), { count: added.length }), ...errors].join(
         ' ',
       ),
     );
@@ -152,7 +156,7 @@ export function DemoTranscriptDialog({
     const accepted = incoming.filter(isTranscriptFile);
     const rejected = incoming.filter((file) => !isTranscriptFile(file));
     setSelectionNotice(
-      rejected.map((file) => file.name + ': ' + importSkipReason(file.name)).join(' '),
+      rejected.map((file) => file.name + ': ' + importSkipReason(file.name, language)).join(' '),
     );
     if (
       onProcessFiles &&
@@ -208,7 +212,7 @@ export function DemoTranscriptDialog({
         target.pages === null ? page.page !== 1 : page.page > target.pages,
       )
     ) {
-      setMessage('Das Transkript enthält Seiten außerhalb des Dokuments.');
+      setMessage(t('imports.the_transcript_contains_pages_outside_the_document'));
       return;
     }
     if (hasLocalTranscript(target) && confirmedTarget !== target) {
@@ -238,13 +242,13 @@ export function DemoTranscriptDialog({
           event.stopPropagation();
           if (resolutionOnly) {
             setSelectionNotice(
-              'Bitte zuerst die offenen Zuordnungen abschließen oder den Dialog schließen und Dateien in die Übersicht ziehen.',
+              t('imports.first_complete_the_pending_assignments_or_close_the_dialog_and_drag_files_into_the_overview'),
             );
             return;
           }
           if (busy) {
             setSelectionNotice(
-              'Weitere Dateien wurden nicht übernommen. Ein Import läuft bereits.',
+              t('imports.additional_files_were_not_accepted_an_import_is_already_running'),
             );
             return;
           }
@@ -252,7 +256,7 @@ export function DemoTranscriptDialog({
         }}
         role="dialog"
         aria-modal="true"
-        aria-label={resolutionOnly ? 'Offene Transkriptzuordnungen' : 'Transkripte importieren'}
+        aria-label={resolutionOnly ? t('imports.pending_transcript_assignments') : t('workspace.import_transcripts')}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.stopPropagation();
@@ -276,12 +280,11 @@ export function DemoTranscriptDialog({
           }
         }}
       >
-        <h2>{resolutionOnly ? 'Offene Transkriptzuordnungen' : 'Transkripte importieren'}</h2>
+        <h2>{resolutionOnly ? t('imports.pending_transcript_assignments') : t('workspace.import_transcripts')}</h2>
         {selectionNotice && <p role="alert">{selectionNotice}</p>}
         {resolutionOnly ? (
           <p>
-            Die Dateien wurden bereits eingelesen. Fehlt ein passendes PDF, schließe diesen Dialog
-            und lade es in der Dokumentübersicht hoch. Wartende Transkripte bleiben vorgemerkt.
+            {t('imports.the_files_have_already_been_read_if_a_matching_pdf_is_missing_close_this_dialog_and_upload_it_in_the_document_overview_pending_transcripts_are_retained')}
           </p>
         ) : (
           <>
@@ -295,10 +298,10 @@ export function DemoTranscriptDialog({
           </>
         )}
         <fieldset className={styles.section} disabled={busy}>
-          <legend>Wartende Transkripte</legend>
+          <legend>{t('imports.pending_transcripts')}</legend>
           {pending.length === 0 && (
             <p className={styles.emptyState}>
-              <span aria-hidden="true">✓</span> Keine wartenden Transkripte.
+              <span aria-hidden="true">✓</span>{' '}{t('imports.no_pending_transcripts')}
             </p>
           )}
           {(pending.length > 1 || !item) && (
@@ -314,12 +317,12 @@ export function DemoTranscriptDialog({
                   hasCandidates: candidates.length > 0,
                   detail:
                     candidates.length === 1
-                      ? 'PDF-Vorschlag: ' +
+                      ? t('imports.pdf_suggestion_prefix') +
                         candidates[0].title +
-                        (hasLocalTranscript(candidates[0]) ? ' · Ersetzen bestätigen' : '')
+                        (hasLocalTranscript(candidates[0]) ? t('imports.replace_confirmation_suffix') : '')
                       : candidates.length
-                        ? 'Mehrere passende PDFs. Bitte auswählen.'
-                        : 'Kein passendes PDF verfügbar. Wartet auf PDF-Import.',
+                        ? t('imports.multiple_matching_pdfs_please_select_one')
+                        : t('imports.no_matching_pdf_available_waiting_for_pdf_import'),
                 };
               })}
               selected={batchItems.map((entry) => String(pending.indexOf(entry)))}
@@ -335,7 +338,7 @@ export function DemoTranscriptDialog({
           )}
           {pending.length > 0 && (
             <label className={styles.singleChoice}>
-              Import auswählen
+              {t('imports.select_import')}
               <select
                 value={selectedIndex < 0 ? '' : String(selectedIndex)}
                 onChange={(event) => {
@@ -344,7 +347,7 @@ export function DemoTranscriptDialog({
                   );
                 }}
               >
-                <option value="">Bitte auswählen</option>
+                <option value="">{t('admin.pleaseChoose')}</option>
                 {pending.map((entry, i) => (
                   <option key={i} value={i}>
                     {entry.fileName} · {entry.sourceName}
@@ -356,7 +359,7 @@ export function DemoTranscriptDialog({
           {item && (
             <>
               <label>
-                Passendes PDF
+                {t('imports.matching_pdf')}
                 <select
                   value={target?.id ?? ''}
                   disabled={!matches.length}
@@ -365,27 +368,27 @@ export function DemoTranscriptDialog({
                     setConfirmedTarget(null);
                   }}
                 >
-                  <option value="">Bitte auswählen</option>
+                  <option value="">{t('admin.pleaseChoose')}</option>
                   {matches.map((doc, index) => (
                     <option key={doc.id} value={doc.id}>
-                      {doc.title} · {doc.date ?? 'ohne Datum'} · {doc.pages ?? '?'} S.
-                      {matches.length > 1 && ` · Treffer ${index + 1}`}
+                      {doc.title} · {language === 'en' ? formatDocumentDate(doc.date, language) : (doc.date ?? t('workspace.no_date'))} · {doc.pages ?? '?'} {t('imports.pages_short')}
+                      {matches.length > 1 && formatUi(t('imports.match_number'), { number: index + 1 })}
                     </option>
                   ))}
                 </select>
               </label>
               {matches.length > 1 && (
-                <p>Mehrere gleichnamige PDFs vorhanden. Bitte wähle das richtige Dokument.</p>
+                <p>{t('imports.multiple_pdfs_have_the_same_name_select_the_correct_document')}</p>
               )}
               {matches.length === 0 && (
                 <p className={styles.waitingHint}>
-                  Kein passendes PDF vorhanden. Der Import bleibt vorgemerkt.
+                  {t('imports.no_matching_pdf_available_the_import_remains_pending')}
                 </p>
               )}
               {target && confirmedTarget === target && hasLocalTranscript(target) ? (
                 <TranscriptConfirmation
-                  text="Das PDF besitzt bereits ein Transkript. Beim Ersetzen gehen dessen bisherige Seiten verloren."
-                  action="Vorhandenes Transkript ersetzen"
+                  text={t('imports.the_pdf_already_has_a_transcript_replacing_it_removes_its_existing_pages')}
+                  action={t('imports.replace_existing_transcript')}
                   confirm={assign}
                   cancel={() => setConfirmedTarget(null)}
                 />
@@ -396,7 +399,7 @@ export function DemoTranscriptDialog({
                   disabled={!target}
                   onClick={assign}
                 >
-                  Zuordnung bestätigen
+                  {t('imports.confirm_assignment')}
                 </button>
               )}
               <button
@@ -407,14 +410,14 @@ export function DemoTranscriptDialog({
                   setDiscardItems([item]);
                 }}
               >
-                Import verwerfen
+                {t('imports.discard_import')}
               </button>
             </>
           )}
           {discardItems.length > 0 && (
             <TranscriptConfirmation
-              text="Die ausgewählten Importseiten werden endgültig verworfen."
-              action="Verwerfen bestätigen"
+              text={t('imports.the_selected_imported_pages_will_be_permanently_discarded')}
+              action={t('imports.confirm_discard')}
               confirm={discardBatch}
               cancel={() => setDiscardItems([])}
             />
@@ -426,7 +429,7 @@ export function DemoTranscriptDialog({
         {pendingNotice && <p role="status">{pendingNotice}</p>}
         <div className={styles.actions}>
           <button className={styles.primary} type="button" onClick={onClose}>
-            Schließen
+            {t('common.close')}
           </button>
         </div>
       </div>

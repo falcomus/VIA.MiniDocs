@@ -1,6 +1,8 @@
+import { formatUi } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { Icon } from '../../components/Icon';
 import styles from './SelectionBar.module.css';
-import { documentActionLimit, documentLimitMessage } from './documentBatchPolicy';
+import { documentActionLimit } from './documentBatchPolicy';
 export function SelectionBar({
   count,
   hasDocuments,
@@ -27,64 +29,70 @@ export function SelectionBar({
   readonly onDownload?: () => void;
   readonly downloadBusy?: boolean;
 }) {
+  const { t } = useLocale();
   const tooMany = count > documentActionLimit;
   return (
     <div
       className={`${styles.bar} ${count ? styles.active : styles.hint}`}
-      aria-label="Dokumentauswahl"
+      aria-label={t('workspace.document_selection')}
     >
       {count ? (
         <>
           <b aria-live="polite">
-            {count} {count === 1 ? 'Dokument' : 'Dokumente'} ausgewählt
+            {formatUi(t(count === 1 ? 'workspace.one_selected' : 'workspace.many_selected'), { count })}
           </b>
-          {tooMany && <span role="alert">{documentLimitMessage}</span>}
+          {tooMany && (
+            <span role="alert">
+              {formatUi(t('workspace.selection_limit'), { count: documentActionLimit })}
+            </span>
+          )}
           <span className={styles.spacer} />
           {count === 1 && (
             <button onClick={onOpen}>
-              <Icon name="open" /> Öffnen
+              <Icon name="open" />{' '}{t('workspace.open')}
             </button>
           )}
           <button onClick={onTags} disabled={tooMany}>
-            <Icon name="tag" /> Tags zuweisen
+            <Icon name="tag" />{' '}{t('workspace.assign_tags')}
           </button>
           <button onClick={onMove} disabled={tooMany}>
-            <Icon name="move" /> Verschieben nach …
+            <Icon name="move" />{' '}{t('workspace.move_to')}
           </button>
           {onTrash && (
             <button className={styles.trash} onClick={onTrash} disabled={tooMany}>
-              <Icon name="trash" /> In den Papierkorb
+              <Icon name="trash" />{' '}{t('workspace.move_to_trash')}
             </button>
           )}
           {onDownload ? (
             <button type="button" onClick={onDownload} disabled={downloadBusy || tooMany}>
               <Icon name="download" />
               {downloadBusy
-                ? 'Wird vorbereitet …'
+                ? t('workspace.preparing')
                 : count === 1
-                  ? 'Herunterladen'
-                  : 'Als ZIP herunterladen'}
+                  ? t('workspace.download')
+                  : t('workspace.download_as_zip')}
             </button>
           ) : count === 1 && download ? (
             <a href={download.url} download={download.fileName}>
-              <Icon name="download" /> Herunterladen
+              <Icon name="download" />{' '}{t('workspace.download')}
             </a>
           ) : (
             <button disabled>
-              <Icon name="download" /> {count === 1 ? 'Herunterladen' : 'Als ZIP herunterladen'}
+              <Icon name="download" /> {count === 1 ? t('workspace.download') : t('workspace.download_as_zip')}
             </button>
           )}
           <button onClick={onClear}>
             <Icon name="x" />
-            Auswahl aufheben
+            {t('workspace.clear_selection')}
           </button>
         </>
       ) : (
         <>
-          Klick wählt aus · Strg/⇧-Klick für Mehrfachauswahl · Auswahl auf ein Thema links ziehen
-          ordnet zu
+          {t('workspace.selection_hint')}
           <span className={styles.spacer} />
-          {hasDocuments && onAll && <button type="button" onClick={onAll}>Alle auswählen</button>}
+          {hasDocuments && onAll && (
+            <button type="button" onClick={onAll}>{t('workspace.select_all')}</button>
+          )}
         </>
       )}
     </div>

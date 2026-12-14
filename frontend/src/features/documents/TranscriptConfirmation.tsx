@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/useLocale';
 import { useId, useLayoutEffect, useRef } from 'react';
 import styles from './PendingTranscriptDialog.module.css';
 
@@ -12,6 +13,7 @@ export function TranscriptConfirmation({
   confirm: () => void;
   cancel: () => void;
 }) {
+  const { t } = useLocale();
   const label = useId();
   const cancelButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -37,7 +39,7 @@ export function TranscriptConfirmation({
     >
       <p id={label}>{text}</p>
       <button type="button" ref={cancelButton} onClick={cancel}>
-        Abbrechen
+        {t('workspace.cancel')}
       </button>
       <button type="button" className={styles.destructive} onClick={confirm}>
         {action}

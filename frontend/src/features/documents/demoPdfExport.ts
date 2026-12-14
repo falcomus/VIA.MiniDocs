@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 import type { DocumentSummary } from './document.types';
 
 const special: Readonly<Record<string, number>> = {
@@ -36,7 +37,7 @@ function pdfString(text: string): string {
   for (const char of text) {
     const code = special[char] ?? char.codePointAt(0)!;
     if (code < 32 || (code >= 127 && code < 160 && special[char] === undefined) || code > 255)
-      throw new RangeError('Das Demo-PDF enthält nicht unterstützte Zeichen.');
+      throw new RangeError(operationText('operation.the_demo_pdf_contains_unsupported_characters'));
     if (char === '(' || char === ')' || char === '\\') encoded += `\\${char}`;
     else if (code > 126) encoded += `\\${code.toString(8).padStart(3, '0')}`;
     else encoded += char;
@@ -47,14 +48,14 @@ function pdfString(text: string): string {
 /** Creates only a marked text representation of synthetic demo data, never a substitute for an original PDF. */
 export function createDemoPdf(document: DocumentSummary): Uint8Array {
   if (document.source || document.demoUrl || document.metadataOnly || !document.demoInk)
-    throw new Error('Das Dokument besitzt keine zulässige synthetische Demoquelle.');
+    throw new Error(operationText('operation.the_document_has_no_valid_synthetic_demo_source'));
   const pageCount = document.pages ?? document.demoInk.pages.length;
   if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > 10_000)
-    throw new RangeError('Ungültige Seitenzahl für das Demo-PDF.');
+    throw new RangeError(operationText('operation.invalid_page_count_for_the_demo_pdf'));
   if (document.demoInk.pages.length > pageCount)
-    throw new RangeError('Die Demoquelle enthält mehr Seiten als das Dokument.');
+    throw new RangeError(operationText('operation.the_demo_source_contains_more_pages_than_the_document'));
   if ([...document.title].length > 120)
-    throw new RangeError('Der Dokumenttitel ist für das Demo-PDF zu lang.');
+    throw new RangeError(operationText('operation.the_document_title_is_too_long_for_the_demo_pdf'));
   const transcript = document.transcript
     ? new Map(document.transcript.pages.map((p) => [p.page, p.text]))
     : null;
@@ -63,14 +64,14 @@ export function createDemoPdf(document: DocumentSummary): Uint8Array {
     (transcript.size !== document.transcript!.pages.length ||
       [...transcript.keys()].some((p) => p < 1 || p > pageCount || !Number.isInteger(p)))
   )
-    throw new RangeError('Ungültige Transkriptseiten für das Demo-PDF.');
+    throw new RangeError(operationText('operation.invalid_transcript_pages_for_the_demo_pdf'));
   const objects: string[] = ['', '', '', ''];
   const children: number[] = [];
   let objectBytes = 0;
   function add(value: string) {
     objectBytes += value.length + 32;
     if (objectBytes > 25 * 1024 * 1024)
-      throw new RangeError('Das Demo-PDF überschreitet die Dateigröße.');
+      throw new RangeError(operationText('operation.the_demo_pdf_exceeds_the_file_size_limit'));
     objects.push(value);
     return objects.length;
   }
@@ -89,7 +90,7 @@ export function createDemoPdf(document: DocumentSummary): Uint8Array {
       return parts;
     });
     if (wrapped.length > 40)
-      throw new RangeError(`Seite ${page} enthält zu viel Text für das Demo-PDF.`);
+      throw new RangeError(operationText('operation.page_page_contains_too_much_text_for_the_demo_pdf', { page: page }));
     const titleLines = [...document.title].reduce<string[]>((result, char, index) => {
       const lineIndex = Math.floor(index / 60);
       result[lineIndex] = (result[lineIndex] ?? '') + char;
@@ -119,6 +120,6 @@ export function createDemoPdf(document: DocumentSummary): Uint8Array {
   const xref = output.length;
   output += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
   if (output.length > 25 * 1024 * 1024)
-    throw new RangeError('Das Demo-PDF überschreitet die Dateigröße.');
+    throw new RangeError(operationText('operation.the_demo_pdf_exceeds_the_file_size_limit'));
   return new TextEncoder().encode(output);
 }

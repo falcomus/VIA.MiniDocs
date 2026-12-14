@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useRef, useState } from 'react';
 import { PdfThumbnail } from './PdfThumbnail';
 import styles from './DocumentSummary.module.css';
@@ -7,6 +8,7 @@ const maxCached = 8;
 
 /** Lädt lokale PDF-Quellen erst nahe am sichtbaren Bereich. */
 export function DemoPdfThumbnail({ url }: { readonly url: string }) {
+  const { t } = useLocale();
   const element = useRef<HTMLDivElement>(null);
   const [result, setResult] = useState<{ url: string; blob: Blob | null } | null>(null);
   useEffect(() => {
@@ -26,7 +28,7 @@ export function DemoPdfThumbnail({ url }: { readonly url: string }) {
       }
       fetch(url, { signal: controller.signal })
         .then((response) => {
-          if (!response.ok) throw new Error('PDF nicht verfügbar');
+          if (!response.ok) throw new Error('PDF unavailable');
           return response.blob();
         })
         .then((blob) => {
@@ -64,7 +66,7 @@ export function DemoPdfThumbnail({ url }: { readonly url: string }) {
       {current?.blob ? (
         <PdfThumbnail blob={current.blob} />
       ) : (
-        <span>{current ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen …'}</span>
+        <span>{current ? t('workspace.preview_unavailable') : t('workspace.loading_preview')}</span>
       )}
     </div>
   );

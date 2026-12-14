@@ -1,3 +1,5 @@
+import type { Language } from '../localization/language';
+import { translate, type MessageKey } from '../localization/messages';
 import type { components, paths } from '../../../../backend/contracts/fixture.generated';
 
 export type Session = components['schemas']['Session'];
@@ -109,29 +111,34 @@ export class ApiClient {
   }
 }
 
-export function errorMessage(error: unknown): string {
+export function errorMessageKey(error: unknown): MessageKey {
   if (!(error instanceof ApiError))
-    return 'Die Verbindung ist fehlgeschlagen. Bitte prüfe den Status, bevor du erneut speicherst.';
+    return 'api.connection';
   switch (error.status) {
     case 401:
-      return 'Die Anmeldung ist ungültig oder die Sitzung abgelaufen.';
+      return 'api.unauthorized';
     case 403:
-      return 'Die Berechtigung oder der Sicherheitstoken ist nicht mehr gültig.';
+      return 'api.forbidden';
     case 409:
-      return 'Der Zustand hat sich geändert oder der Vorgang muss geprüft werden.';
+      return 'api.conflict';
     case 410:
-      return 'Die Einladung ist nicht mehr gültig.';
+      return 'api.inviteExpired';
     case 412:
-      return 'Der Eintrag wurde zwischenzeitlich geändert. Bitte lade die Liste erneut.';
+      return 'api.precondition';
     case 423:
-      return 'Das Konto ist vorübergehend gesperrt.';
+      return 'api.locked';
     case 428:
-      return 'Die Versionsangabe fehlt. Bitte lade die Liste erneut.';
+      return 'api.versionMissing';
     case 429:
-      return 'Zu viele Anfragen. Bitte versuche es später erneut.';
+      return 'api.rateLimit';
     case 503:
-      return 'Der Dienst ist nicht verfügbar. Das Ergebnis kann unklar sein.';
+      return 'api.unavailable';
     default:
-      return 'Die Anfrage konnte nicht verarbeitet werden.';
+      return 'api.failure';
   }
+}
+
+/** Compatibility for presentation paths not yet migrated to message keys. */
+export function errorMessage(error: unknown, language: Language = 'de'): string {
+  return translate(language, errorMessageKey(error));
 }

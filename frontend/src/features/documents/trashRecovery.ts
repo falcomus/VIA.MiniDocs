@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 const key = 'minidocs-delete-recovery-v1';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -27,7 +28,7 @@ function read(): DeleteMarker[] {
         !uuid.test(item.requestId),
     )
   )
-    throw new Error('Ungültiger lokaler Löschkontext.');
+    throw new Error(operationText('operation.invalid_local_deletion_context'));
   return value as DeleteMarker[];
 }
 
@@ -41,9 +42,9 @@ export function pendingDeletes(scope: string): { documentId: string; requestId: 
 /** Persist the correlation before a DELETE; storage failure must prevent dispatch. */
 export function rememberDelete(scope: string, documentId: string, requestId: string): void {
   const entries = read();
-  if (!uuid.test(documentId) || !uuid.test(requestId)) throw new Error('Ungültige Kennung.');
+  if (!uuid.test(documentId) || !uuid.test(requestId)) throw new Error(operationText('operation.invalid_identifier'));
   if (entries.some((entry) => entry.scope === scope && entry.documentId === documentId))
-    throw new Error('Ein Löschvorgang muss zuerst geklärt werden.');
+    throw new Error(operationText('operation.a_deletion_must_be_resolved_first'));
   sessionStorage.setItem(key, JSON.stringify([...entries, { scope, documentId, requestId }]));
 }
 

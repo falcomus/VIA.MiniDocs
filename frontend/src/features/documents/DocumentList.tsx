@@ -1,4 +1,8 @@
+import { documentKindKey } from './documentKindLabel';
+import { formatUi } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { Highlight } from '../search/Highlight';
+import { topicDisplayName } from '../topics/topicDisplayName';
 import { topicPath } from '../topics/topicUtils';
 import { demoTags } from './tags';
 import type { TagDefinition } from './tags';
@@ -39,6 +43,7 @@ export function DocumentList({
   workspace,
   documentDrag,
 }: DocumentItemsProps) {
+  const { t, language } = useLocale();
   return (
     <div className={styles.tableWrap}>
       <table className={styles.table}>
@@ -47,20 +52,20 @@ export function DocumentList({
             <th scope="col">
               <input
                 type="checkbox"
-                aria-label="Alle auswählen"
+                aria-label={t('workspace.select_all')}
                 checked={!!documents.length && workspace?.selected.length === documents.length}
                 disabled={!workspace || !documents.length}
                 onChange={(event) => workspace?.all(event.target.checked)}
               />
             </th>
-            <th scope="col" aria-label="Vorschau" />
+            <th scope="col" aria-label={t('workspace.preview')} />
             <th scope="col" aria-sort={workspace?.sort === 'title' ? 'ascending' : undefined}>
               <button
                 className={styles.sort}
                 disabled={!workspace}
                 onClick={() => workspace?.setSort('title')}
               >
-                Titel
+                {t('workspace.title')}
               </button>
             </th>
             <th
@@ -80,14 +85,14 @@ export function DocumentList({
                   workspace?.setSort(workspace.sort === 'date-desc' ? 'date-asc' : 'date-desc')
                 }
               >
-                Datum
+                {t('workspace.date')}
               </button>
             </th>
-            <th scope="col">Seiten</th>
+            <th scope="col">{t('workspace.pages')}</th>
             <th scope="col">Tags</th>
-            <th scope="col">Transkript</th>
-            {workspace?.searchActive && <th scope="col">Thema</th>}
-            <th scope="col">Aktionen</th>
+            <th scope="col">{t('workspace.transcript')}</th>
+            {workspace?.searchActive && <th scope="col">{t('workspace.topic')}</th>}
+            <th scope="col">{t('workspace.actions')}</th>
           </tr>
         </thead>
         <tbody>
@@ -119,7 +124,7 @@ export function DocumentList({
                 </button>
               </td>
               <td />
-              <td>{folderCounts.get(folder.id) ?? 0} Dok.</td>
+              <td>{folderCounts.get(folder.id) ?? 0}{' '}{t('workspace.doc')}</td>
               <td colSpan={workspace?.searchActive ? 4 : 3} />
             </tr>
           ))}
@@ -137,7 +142,7 @@ export function DocumentList({
                   disabled={!workspace}
                   checked={workspace?.selected.includes(document.id) ?? false}
                   onChange={() => workspace?.select(document.id, {}, true)}
-                  aria-label={`${document.title} auswählen`}
+                  aria-label={formatUi(t('workspace.select_document'), { name: document.title })}
                 />
               </td>
               <td>
@@ -162,24 +167,24 @@ export function DocumentList({
                       <span>{' · '}</span>
                     </span>
                   )}
-                  <span>{document.kind}</span>
+                  <span>{t(documentKindKey(document.kind))}</span>
                 </span>
               </td>
-              <td className={styles.secondary}>{formatDocumentDate(document.date)}</td>
-              <td className={styles.secondary}>{document.pages ?? 'Unbekannt'}</td>
+              <td className={styles.secondary}>{formatDocumentDate(document.date, language)}</td>
+              <td className={styles.secondary}>{document.pages ?? t('workspace.unknown')}</td>
               <td>
                 <TagChips ids={document.tagIds} tags={tags} />
               </td>
               <td>
                 <TranscriptStatus document={document} />
                 {workspace?.results.get(document.id)?.hit && (
-                  <span> Treffer S. {workspace.results.get(document.id)?.hit?.page}</span>
+                  <span>{' '}{t('workspace.hit_p')}{' '}{workspace.results.get(document.id)?.hit?.page}</span>
                 )}
               </td>
               {workspace?.searchActive && (
                 <td>
                   {topicPath(topics, document.topicId)
-                    .map((topic) => topic.name)
+                    .map((topic) => topicDisplayName(topic, [document.topicId], language))
                     .join(' / ')}
                 </td>
               )}

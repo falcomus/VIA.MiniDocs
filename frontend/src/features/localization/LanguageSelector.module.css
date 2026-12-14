@@ -1,0 +1,17 @@
+.language {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 4px;
+}
+
+.language select {
+  min-height: var(--toolbar-control-size);
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--dialog-border);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--text);
+}

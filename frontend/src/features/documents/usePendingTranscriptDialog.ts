@@ -1,17 +1,19 @@
 import type { ReportTranscriptImport, ResolveTranscriptImport } from './importResult';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { components } from '../../../../backend/contracts/fixture.generated';
-import { ApiError, errorMessage } from '../auth/api';
+import { ApiError, errorMessageKey } from '../auth/api';
+import { formatUi, type MessageKey } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { prepareTranscriptSources } from './prepareTranscriptSources';
 import type { PersistentWorkspace } from './usePersistentWorkspace';
 
 type Page = components['schemas']['PageOfPendingTranscriptDto'];
 type Transcript = components['schemas']['TranscriptDto'];
 const endpoint = '/api/v1/pending-transcripts';
-const warningLabels: Record<string, string> = {
-  topic_not_applied: 'Quellthema nicht übernommen.',
-  date_not_applied: 'Quelldatum nicht übernommen.',
-  title_not_applied: 'Quelltitel nicht übernommen.',
+const warningLabels: Record<string, MessageKey> = {
+  topic_not_applied: 'imports.source_topic_not_applied',
+  date_not_applied: 'imports.source_date_not_applied',
+  title_not_applied: 'imports.source_title_not_applied',
 };
 
 /** Owns the versioned import workflow; all writes use the workspace write boundary. */
@@ -23,6 +25,7 @@ export function usePendingTranscriptDialog(
   onImportResolved?: ResolveTranscriptImport,
   preferredTargets?: ReadonlyMap<string, string>,
 ) {
+  const { t } = useLocale();
   const { api, session, revision, onSessionChanged } = workspace.searchSource;
   const [files, setFiles] = useState(initialFiles);
   const [attempt, setAttempt] = useState(0);
@@ -38,7 +41,7 @@ export function usePendingTranscriptDialog(
   const [loaded, setLoaded] = useState<{
     scope: typeof scope;
     page: Page | null;
-    error: string;
+    error: MessageKey | '';
   } | null>(null);
   const state = !session.aborted && loaded?.scope === scope ? loaded : null;
   const [selectedId, setSelectedId] = useState('');
@@ -123,7 +126,7 @@ export function usePendingTranscriptDialog(
       },
       (error: unknown) => {
         if (signal.aborted) return;
-        setLoaded({ scope, page: null, error: errorMessage(error) });
+        setLoaded({ scope, page: null, error: errorMessageKey(error) });
         if (error instanceof ApiError && (error.status === 401 || error.code === 'forbidden'))
           onSessionChanged();
       },
@@ -152,7 +155,7 @@ export function usePendingTranscriptDialog(
       await action(signal);
     } catch (error) {
       if (!signal.aborted) {
-        setFailure(errorMessage(error));
+        setFailure(t(errorMessageKey(error)));
         if (error instanceof ApiError && (error.status === 401 || error.code === 'forbidden'))
           onSessionChanged();
       }
@@ -174,7 +177,7 @@ export function usePendingTranscriptDialog(
         if (signal.aborted) return;
         for (const file of files)
           onImportResult?.(file, [
-            { name: file.name, status: 'not-started', reason: errorMessage(error) },
+            { name: file.name, status: 'not-started', reason: t(errorMessageKey(error)) },
           ]);
         throw error;
       }
@@ -197,18 +200,18 @@ export function usePendingTranscriptDialog(
               {
                 name: later.name,
                 status: 'not-started',
-                reason: 'Der vorherige Import muss geklärt werden.',
+                reason: t('imports.previous_import_unresolved'),
               },
             ]);
           setFailure(
-            `${result?.unconfirmed ?? file.name}: Import nicht bestätigt. Bitte prüfe den Importeingang vor einem erneuten Import. Weitere Blöcke wurden nicht gesendet.`,
+            formatUi(t('imports.import_unconfirmed_stop'), { name: result?.unconfirmed ?? file.name }),
           );
-          setNotice([`${count} Transkriptimporte bestätigt.`, ...errors].join(' '));
+          setNotice([formatUi(t('imports.import_count_confirmed'), { count }), ...errors].join(' '));
           reload();
           return;
         }
       }
-      setNotice([`${count} Transkriptimporte bestätigt.`, ...errors].join(' '));
+      setNotice([formatUi(t('imports.import_count_confirmed'), { count }), ...errors].join(' '));
       reload();
     });
   }
@@ -252,13 +255,13 @@ export function usePendingTranscriptDialog(
       if (signal.aborted) return;
       const reason = result
         ? [
-            'Transkript zugeordnet.',
+            t('imports.transcript_assigned'),
             ...result.warnings.map(
               (warning) =>
-                warningLabels[warning] ?? 'Weitere Quellmetadaten wurden nicht übernommen.',
+                t(warningLabels[warning] ?? 'imports.other_metadata_not_applied'),
             ),
           ].join(' ')
-        : 'Zuordnung nicht bestätigt. Bitte prüfe den aktualisierten Importeingang und das PDF.';
+        : t('imports.assignment_unconfirmed_pdf');
       const inReport = onImportResolved?.(
         confirmed.id,
         result ? (result.warnings.length ? 'warning' : 'success') : 'unconfirmed',
@@ -302,14 +305,14 @@ export function usePendingTranscriptDialog(
       changeBatch(remaining);
       const unconfirmed = outcomes?.some(({ status }) => status === 'unconfirmed');
       if (!outcomes || unconfirmed)
-        setFailure('Zuordnung nicht bestätigt. Bitte prüfe den Importeingang.');
+        setFailure(t('imports.assignment_unconfirmed'));
       else if (standaloneCount > 0 || remaining.length)
         setNotice(
           [
             standaloneCount > 0
-              ? `${standaloneCount} Transkript${standaloneCount === 1 ? '' : 'e'} zugeordnet.`
+              ? formatUi(t(standaloneCount === 1 ? 'imports.transcripts_assigned_one' : 'imports.transcripts_assigned_many'), { count: standaloneCount })
               : '',
-            remaining.length ? 'Ein Teil der Auswahl benötigt noch eine Entscheidung.' : '',
+            remaining.length ? t('imports.part_requires_decision') : '',
           ]
             .filter(Boolean)
             .join(' '),
@@ -333,17 +336,17 @@ export function usePendingTranscriptDialog(
         onImportResolved?.(
           row.id,
           result ? 'skipped' : 'unconfirmed',
-          result ? 'Transkript verworfen.' : 'Verwerfen nicht bestätigt.',
+          result ? t('imports.transcript_discarded') : t('imports.discard_unconfirmed'),
         );
         if (!result) {
           setFailure(
-            'Verwerfen nicht bestätigt. Weitere Importe wurden nicht verworfen. Bitte prüfe den aktualisierten Importeingang.',
+            t('imports.discard_unconfirmed_stop'),
           );
           break;
         }
         count++;
       }
-      setNotice(`${count} Transkriptimporte verworfen.`);
+      setNotice(formatUi(t('imports.discard_count'), { count }));
       changeBatch([]);
       reload();
     });
@@ -354,12 +357,12 @@ export function usePendingTranscriptDialog(
     void operate(async (signal) => {
       const result = await workspace.discardPendingTranscript(selected.id, selected.etag);
       if (signal.aborted) return;
-      if (result) setNotice('Transkriptimport verworfen.');
-      else setFailure('Verwerfen nicht bestätigt. Bitte prüfe den aktualisierten Importeingang.');
+      if (result) setNotice(t('imports.transcript_import_discarded'));
+      else setFailure(t('imports.discard_unconfirmed_review'));
       onImportResolved?.(
         selected.id,
         result ? 'skipped' : 'unconfirmed',
-        result ? 'Transkript verworfen.' : 'Verwerfen nicht bestätigt.',
+        result ? t('imports.transcript_discarded') : t('imports.discard_unconfirmed'),
       );
       reload();
     });

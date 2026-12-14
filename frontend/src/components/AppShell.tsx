@@ -1,3 +1,4 @@
+import { formatUi } from '../features/localization/messages';
 import type { OpeningMode } from '../features/viewer/openingMode';
 import { SettingsMenu } from '../features/settings/SettingsMenu';
 import type { TagDefinition } from '../features/documents/tags';
@@ -11,6 +12,7 @@ import type { Topic, TopicId } from '../features/topics/topic.types';
 import type { TopicDrag } from '../features/topics/useTopicDrag';
 import { Icon } from './Icon';
 import { AppHeader } from './AppHeader';
+import { useLocale } from '../features/localization/useLocale';
 import styles from './AppShell.module.css';
 
 export function AppShell({
@@ -97,10 +99,11 @@ function Header({
   readonly search: SearchControlsState;
   readonly onSearchChange: (state: SearchState) => void;
 }) {
+  const { t } = useLocale();
   const fileInput = useRef<HTMLInputElement>(null);
   return (
     <AppHeader
-      subtitle={(showPrototype ?? !!onImport) ? 'Prototyp · Notizen-Archiv' : 'Notizen-Archiv'}
+      subtitle={t((showPrototype ?? !!onImport) ? 'common.prototype' : 'common.archive')}
     >
       <SearchControls search={search} onChange={onSearchChange} tags={tags} />
       <div className={styles.actions}>
@@ -111,24 +114,24 @@ function Header({
           onClick={onTranscriptImport}
         >
           <Icon name="text" />
-          Transkripte importieren
+          {t('workspace.import_transcripts')}
         </button>
         <button
           type="button"
           className={`${styles.button} ${styles.primary}`}
           disabled={!onImport}
-          title="PDF, ZIP und Transkriptdateien (MD, MARKDOWN, TXT) importieren"
+          title={t('workspace.import_files_hint')}
           onClick={() => fileInput.current?.click()}
         >
           <Icon name="upload" />
-          Hochladen
+          {t('workspace.upload')}
         </button>
         <input
           ref={fileInput}
           type="file"
           accept=".pdf,application/pdf,.zip,application/zip,.md,.markdown,.txt,text/plain,.doc,.docx"
           multiple
-          aria-label="PDF-Dateien hochladen"
+          aria-label={t('workspace.upload_pdf_files')}
           hidden
           onChange={(event) => {
             if (event.target.files?.length) onImport?.(event.target.files);
@@ -164,6 +167,7 @@ export function Sidebar({
   readonly onAdd: () => void;
   readonly drag: TopicDrag;
 }) {
+  const { t } = useLocale();
   return (
     <>
       <div
@@ -184,11 +188,12 @@ export function Sidebar({
           drag.drop(null, event.dataTransfer);
         }}
       >
-        <span>Themen</span>
+        <span>{t('workspace.topics')}</span>
         <button
           type="button"
           className={styles.add}
-          aria-label="Neues Thema auf oberster Ebene"
+          data-new-root-topic
+          aria-label={t('workspace.new_top_level_topic')}
           onClick={onAdd}
         >
           <Icon name="plus" />
@@ -196,11 +201,11 @@ export function Sidebar({
       </div>
       <div className={styles.tree}>{children}</div>
       <div className={styles.sidebarFoot}>
-        <b>{documentCount}</b> Dokumente · <b>{pageCount}</b>{' '}
-        {unknownPageCount ? 'bekannte Seiten' : 'Seiten'}{' '}
-        {unknownPageCount > 0 && <span>· {unknownPageCount} unbekannt</span>}
+        <b>{documentCount}</b>{' '}{t('workspace.documents_label')}{' '}<b>{pageCount}</b>{' '}
+        {unknownPageCount ? t('workspace.known_pages') : t('workspace.page_count_label')}{' '}
+        {unknownPageCount > 0 && <span>· {unknownPageCount}{' '}{t('workspace.unknown_lower')}</span>}
         <br />
-        {!persistent && <span>Prototyp – Daten nur im Browser, Reload setzt zurück</span>}
+        {!persistent && <span>{t('workspace.demo_storage_hint')}</span>}
       </div>
     </>
   );
@@ -233,6 +238,7 @@ export function Toolbar({
   readonly onNavigate: (id: TopicId) => void;
   readonly onSelectAll?: () => void;
 }) {
+  const { t } = useLocale();
   return (
     <div className={styles.toolbar}>
       <div className={styles.crumbs}>
@@ -245,26 +251,26 @@ export function Toolbar({
               <Icon name="chevron" />
             </span>
           ))}
-        <h1>{searchActive ? 'Suchergebnisse' : title}</h1>
+        <h1>{searchActive ? t('workspace.search_results') : title}</h1>
       </div>
-      <div className={styles.tools} role="group" aria-label="Ansichtssteuerung">
+      <div className={styles.tools} role="group" aria-label={t('workspace.view_controls')}>
         <select
           className={styles.select}
-          aria-label="Sortierung"
+          aria-label={t('workspace.sort_order')}
           value={sort}
           onChange={(event) => onSortChange(event.target.value as DocumentSort | 'relevance')}
         >
-          {searchActive && queryActive && <option value="relevance">Relevanz</option>}
-          <option value="date-desc">Datum – neueste zuerst</option>
-          <option value="date-asc">Datum – älteste zuerst</option>
-          <option value="title">Titel A–Z</option>
+          {searchActive && queryActive && <option value="relevance">{t('workspace.relevance')}</option>}
+          <option value="date-desc">{t('workspace.date_newest_first')}</option>
+          <option value="date-asc">{t('workspace.date_oldest_first')}</option>
+          <option value="title">{t('workspace.title_a_z')}</option>
         </select>
-        <div className={`${styles.segment} ${styles.square}`} role="group" aria-label="Ansicht">
+        <div className={`${styles.segment} ${styles.square}`} role="group" aria-label={t('workspace.view')}>
           <button
             className={view === 'list' ? styles.active : undefined}
             type="button"
-            title="Listenansicht"
-            aria-label="Listenansicht"
+            title={t('workspace.list_view')}
+            aria-label={t('workspace.list_view')}
             aria-pressed={view === 'list'}
             onClick={() => onViewChange('list')}
           >
@@ -273,8 +279,8 @@ export function Toolbar({
           <button
             className={view === 'grid' ? styles.active : undefined}
             type="button"
-            title="Kachelansicht"
-            aria-label="Kachelansicht"
+            title={t('workspace.grid_view')}
+            aria-label={t('workspace.grid_view')}
             aria-pressed={view === 'grid'}
             onClick={() => onViewChange('grid')}
           >
@@ -290,14 +296,14 @@ export function Toolbar({
             step="10"
             value={zoom}
             aria-label="Zoom"
-            aria-valuetext={`${zoom} Pixel Kachelbreite`}
+            aria-valuetext={formatUi(t('workspace.tile_width'), { width: zoom })}
             disabled={view === 'list'}
             onChange={(event) => onZoomChange(Number(event.target.value))}
           />
         </label>
         {onSelectAll && (
           <button type="button" className={styles.button} onClick={onSelectAll}>
-            <Icon name="check" /> Alle auswählen
+            <Icon name="check" />{' '}{t('workspace.select_all')}
           </button>
         )}
       </div>

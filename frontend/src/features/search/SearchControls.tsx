@@ -1,3 +1,4 @@
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useRef } from 'react';
 import { Icon } from '../../components/Icon';
 import type { TagDefinition } from '../documents/tags';
@@ -14,6 +15,7 @@ export function SearchControls({
   readonly search: SearchControlsState;
   readonly onChange: (next: SearchState) => void;
 }) {
+  const { t } = useLocale();
   const input = useRef<HTMLInputElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
   const { criteria } = search;
@@ -48,8 +50,8 @@ export function SearchControls({
             <input
               ref={input}
               type="search"
-              aria-label="Dokumente suchen"
-              placeholder="Dokumente suchen …  (Taste /)"
+              aria-label={t('workspace.search_documents')}
+              placeholder={t('workspace.search_placeholder')}
               value={criteria.query}
               onChange={(event) => update({ query: event.target.value })}
               onKeyDown={(event) => {
@@ -64,7 +66,7 @@ export function SearchControls({
               <button
                 type="button"
                 className={styles.clear}
-                aria-label="Suchtext löschen"
+                aria-label={t('workspace.clear_search_text')}
                 onClick={() => {
                   update({ query: '' });
                   input.current?.focus();
@@ -73,14 +75,14 @@ export function SearchControls({
                 <Icon name="x" />
               </button>
             )}
-            <div className={styles.segment} aria-label="Suchmodus">
+            <div className={styles.segment} aria-label={t('workspace.search_mode')}>
               <button
                 type="button"
                 aria-pressed={criteria.mode === 'title'}
                 className={criteria.mode === 'title' ? styles.active : undefined}
                 onClick={() => update({ mode: 'title' })}
               >
-                Nur Titel
+                {t('workspace.title_only')}
               </button>
               <button
                 type="button"
@@ -88,7 +90,7 @@ export function SearchControls({
                 className={criteria.mode === 'full' ? styles.active : undefined}
                 onClick={() => update({ mode: 'full' })}
               >
-                Volltext inkl. Transkripte
+                {t('workspace.full_text')}
               </button>
             </div>
           </div>
@@ -96,7 +98,7 @@ export function SearchControls({
             ref={filterButton}
             className={styles.button}
             aria-label="Filter"
-            aria-description={filtersActive ? 'Filter aktiv' : undefined}
+            aria-description={filtersActive ? t('workspace.filter_active') : undefined}
             aria-expanded={search.filterOpen}
             aria-controls="search-filter"
             onClick={() => search.setFilterOpen(!search.filterOpen)}
@@ -105,7 +107,7 @@ export function SearchControls({
             Filter
             {filtersActive && (
               <span className={styles.filterIndicator} aria-hidden="true">
-                aktiv
+                {t('workspace.active')}
               </span>
             )}
           </button>
@@ -124,9 +126,9 @@ export function SearchControls({
           }}
         >
           <div className={styles.group}>
-            <span className={styles.groupTitle}>Zeitraum</span>
+            <span className={styles.groupTitle}>{t('workspace.date_range')}</span>
             <label>
-              Von{' '}
+              {t('workspace.from')}{' '}
               <input
                 type="date"
                 value={criteria.from}
@@ -134,7 +136,7 @@ export function SearchControls({
               />
             </label>
             <label>
-              Bis{' '}
+              {t('workspace.to')}{' '}
               <input
                 type="date"
                 value={criteria.to}
@@ -145,20 +147,20 @@ export function SearchControls({
               className={styles.filterAction}
               onClick={() => update(datePreset('12m', localToday(new Date())))}
             >
-              12 Monate
+              {t('workspace.12_months')}
             </button>
             <button
               className={styles.filterAction}
               onClick={() => update(datePreset('year', localToday(new Date())))}
             >
-              Dieses Jahr
+              {t('workspace.this_year')}
             </button>
           </div>
           <fieldset className={styles.tagGroup}>
-            <legend className={styles.srOnly}>Tags (alle müssen passen)</legend>
+            <legend className={styles.srOnly}>{t('workspace.tags_all_must_match')}</legend>
             <div className={styles.tagChoices}>
               <span className={styles.groupTitle} aria-hidden="true">
-                Tags (alle müssen passen)
+                {t('workspace.tags_all_must_match')}
               </span>
               {tags.map((tag) => (
                 <label key={tag.id} className={styles.tagChoice}>
@@ -186,27 +188,27 @@ export function SearchControls({
           </fieldset>
           <div className={styles.group}>
             <label>
-              <span className={styles.groupTitle}>Bereich</span>
+              <span className={styles.groupTitle}>{t('workspace.scope')}</span>
               <select
                 value={criteria.scope}
                 onChange={(event) =>
                   update({ scope: event.target.value === 'topic' ? 'topic' : 'all' })
                 }
               >
-                <option value="all">Alle Themen</option>
-                <option value="topic">Aktuelles Thema inkl. Unterthemen</option>
+                <option value="all">{t('workspace.all_topics')}</option>
+                <option value="topic">{t('workspace.current_topic_scope')}</option>
               </select>
             </label>
             <button
               className={`${styles.filterAction} ${styles.resetAction}`}
               onClick={() => update({ from: '', to: '', tagIds: [], scope: 'all' })}
             >
-              <Icon name="x" /> Filter zurücksetzen
+              <Icon name="x" />{' '}{t('workspace.reset_filters')}
             </button>
           </div>
           {criteria.from && criteria.to && criteria.from > criteria.to && (
             <span className={styles.filterError} role="alert">
-              Das Startdatum liegt nach dem Enddatum.
+              {t('workspace.the_start_date_is_after_the_end_date')}
             </span>
           )}
         </div>

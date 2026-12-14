@@ -1,3 +1,5 @@
+import { formatUi } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { useEffect, useRef, useState } from 'react';
 import type { Topic, TopicId } from './topic.types';
 import { descendantIds, topicPath } from './topicUtils';
@@ -38,6 +40,7 @@ export function TopicTree({
   documentDrag,
   dropNavigation,
 }: TopicTreeProps) {
+  const { t, language } = useLocale();
   const [expansion, setExpansion] = useState<{
     request: typeof dropNavigation;
     ids: ReadonlySet<TopicId>;
@@ -115,7 +118,7 @@ export function TopicTree({
   function branch(topic: Topic): React.ReactNode {
     const kids = children(topic.id);
     const complete = topic.systemKey === 'UNASSIGNED' && !documentTopicIds.includes(topic.id);
-    const displayName = topicDisplayName(topic, documentTopicIds);
+    const displayName = topicDisplayName(topic, documentTopicIds, language);
     const expanded = expansion.ids.has(topic.id);
     const countIds = descendantIds(topics, topic.id);
     const count = documentTopicIds.filter((id) => countIds.has(id)).length;
@@ -167,7 +170,10 @@ export function TopicTree({
               className={styles.disclosure}
               onClick={() => toggle(topic.id)}
               aria-expanded={expanded}
-              aria-label={`${topic.name}: Unterthemen ${expanded ? 'einklappen' : 'aufklappen'}`}
+              aria-label={formatUi(t('workspace.topic_expand'), {
+                name: displayName,
+                action: t(expanded ? 'workspace.collapse' : 'workspace.expand'),
+              })}
             >
               <Icon name="chevron" className={expanded ? styles.expanded : ''} />
             </button>
@@ -178,7 +184,10 @@ export function TopicTree({
             type="button"
             className={styles.topicButton}
             data-topic-id={topic.id}
-            aria-description={`${count} ${count === 1 ? 'Dokument' : 'Dokumente'} einschließlich Unterthemen`}
+            aria-description={formatUi(t('workspace.topic_document_count'), {
+              count,
+              documents: t(count === 1 ? 'workspace.document' : 'workspace.documents'),
+            })}
             aria-current={selectedTopicId === topic.id ? 'page' : undefined}
             onClick={() => onSelect(topic.id)}
             onDoubleClick={() => {
@@ -228,11 +237,11 @@ export function TopicTree({
     }
   }
   return (
-    <nav aria-label="Themen">
+    <nav aria-label={t('workspace.topics')}>
       {children(null).length ? (
         <ul className={styles.roots}>{children(null).map(branch)}</ul>
       ) : (
-        <p className={styles.empty}>Noch keine Themen vorhanden.</p>
+        <p className={styles.empty}>{t('workspace.no_topics_yet')}</p>
       )}
       {menu && menuTopic && (
         <div
@@ -252,7 +261,9 @@ export function TopicTree({
                 : (index - 1 + items.length) % items.length;
             items[next]?.focus();
           }}
-          aria-label={`Kontextmenü ${topicDisplayName(menuTopic, documentTopicIds)}`}
+          aria-label={formatUi(t('workspace.topic_context'), {
+            name: topicDisplayName(menuTopic, documentTopicIds, language),
+          })}
           style={{ left: menu.x, top: menu.y }}
         >
           {!menuTopic.systemKey && (
@@ -265,12 +276,12 @@ export function TopicTree({
                     action(onNew);
                   }}
                 >
-                  <Icon name="folderPlus" /> Neues Unterthema
+                  <Icon name="folderPlus" />{' '}{t('workspace.new_subtopic')}
                 </button>
               )}
               {onRename && (
                 <button role="menuitem" onClick={() => action(onRename)}>
-                  <Icon name="edit" /> Umbenennen
+                  <Icon name="edit" />{' '}{t('workspace.rename')}
                 </button>
               )}
             </>
@@ -280,7 +291,7 @@ export function TopicTree({
             disabled={!onDownload || downloadBusy}
             onClick={() => action(onDownload)}
           >
-            <Icon name="download" /> Alle Dokumente als ZIP (inkl. Unterthemen)
+            <Icon name="download" />{' '}{t('workspace.export_topic_zip')}
           </button>
           {((!onNew && !onRename && !onDelete && !onMoveDialog) || menuTopic.systemKey) && (
             <button
@@ -290,14 +301,14 @@ export function TopicTree({
                 triggerRef.current?.focus();
               }}
             >
-              Menü schließen
+              {t('workspace.close_menu')}
             </button>
           )}
           {!menuTopic.systemKey && (
             <>
               {onMoveDialog && (
                 <button role="menuitem" onClick={() => action(onMoveDialog)}>
-                  <Icon name="folder" /> Verschieben…
+                  <Icon name="folder" />{' '}{t('workspace.move_ellipsis')}
                 </button>
               )}
               {onDelete && (
@@ -308,7 +319,7 @@ export function TopicTree({
                     className={styles.danger}
                     onClick={() => action(onDelete)}
                   >
-                    <Icon name="trash" /> Löschen
+                    <Icon name="trash" />{' '}{t('workspace.delete')}
                   </button>
                 </>
               )}

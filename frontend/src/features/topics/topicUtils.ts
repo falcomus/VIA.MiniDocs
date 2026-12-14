@@ -1,3 +1,5 @@
+import type { Language } from '../localization/language';
+import { translate } from '../localization/messages';
 import type { Topic, TopicId } from './topic.types';
 
 /** Returns the source ID and all descendants, visiting each ID once even in cyclic input. */
@@ -46,18 +48,19 @@ export function topicDeleteBlockReason(
   topics: readonly Topic[],
   documents: readonly { readonly topicId: TopicId }[],
   id: TopicId,
+  language: Language = 'de',
 ): string | null {
   const topic = topics.find((item) => item.id === id);
-  if (!topic) return 'Dieses Thema existiert nicht mehr.';
-  if (topic.systemKey) return 'Systemthemen können nicht gelöscht werden.';
+  if (!topic) return translate(language, 'operation.this_topic_no_longer_exists');
+  if (topic.systemKey) return translate(language, 'operation.system_topics_cannot_be_deleted');
   const hasDocuments = documents.some((document) => document.topicId === id);
   const hasChildren = topics.some((item) => item.parentId === id);
   if (hasDocuments && hasChildren)
-    return 'Dieses Thema enthält Dokumente und Unterthemen. Bitte zuerst Dokumente verschieben und Unterthemen entfernen.';
+    return translate(language, 'operation.this_topic_contains_documents_and_subtopics_move_the_documents_and_remove_the_subtopics_first');
   if (hasDocuments)
-    return 'Dieses Thema enthält Dokumente. Bitte zuerst die Dokumente verschieben.';
+    return translate(language, 'operation.this_topic_contains_documents_move_the_documents_first');
   if (hasChildren)
-    return 'Dieses Thema enthält Unterthemen. Bitte zuerst die Unterthemen entfernen.';
+    return translate(language, 'operation.this_topic_contains_subtopics_remove_the_subtopics_first');
   return null;
 }
 
@@ -78,10 +81,11 @@ export function topicNameError(
   name: string,
   parentId: TopicId | null,
   id?: TopicId,
+  language: Language = 'de',
 ): string | undefined {
   const key = name.trim().toLocaleLowerCase('de-DE');
   if (parentId === null && (key === 'nicht zugeordnet' || key === 'alle zugeordnet'))
-    return 'Dieser Themenname ist auf der Hauptebene reserviert.';
+    return translate(language, 'operation.this_topic_name_is_reserved_at_the_root_level');
   if (
     topics.some(
       (topic) =>
@@ -90,5 +94,5 @@ export function topicNameError(
         topic.name.trim().toLocaleLowerCase('de-DE') === key,
     )
   )
-    return 'Ein Thema mit diesem Namen existiert bereits auf dieser Ebene.';
+    return translate(language, 'operation.a_topic_with_this_name_already_exists_at_this_level');
 }

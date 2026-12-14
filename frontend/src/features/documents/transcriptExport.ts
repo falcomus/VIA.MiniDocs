@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 import { parseTranscriptImport } from './transcriptImport';
 import type { TranscriptImport } from './transcriptImport';
 
@@ -20,15 +21,15 @@ export function serializeTranscripts(inputs: readonly TranscriptImport[]): {
       /[\\/\x00-\x1f\x7f]/.test(input.fileName) ||
       invalidUnicode.test(input.fileName)
     )
-      throw new RangeError('Ungültiger PDF-Dateiname im Transkriptexport.');
+      throw new RangeError(operationText('operation.invalid_pdf_filename_in_the_transcript_export'));
     if (
       Object.values(input.meta).some(
         (value) => value !== null && (value.includes('\0') || invalidUnicode.test(value)),
       )
     )
-      throw new RangeError('Ungültige Transkriptmetadaten.');
+      throw new RangeError(operationText('operation.invalid_transcript_metadata'));
     const numbers = new Set<number>();
-    if (!input.pages.length) throw new RangeError('Transkript ohne Seiten.');
+    if (!input.pages.length) throw new RangeError(operationText('operation.transcript_has_no_pages'));
     for (const page of input.pages) {
       if (
         !Number.isSafeInteger(page.page) ||
@@ -39,7 +40,7 @@ export function serializeTranscripts(inputs: readonly TranscriptImport[]): {
         invalidUnicode.test(page.text) ||
         encoder.encode(page.text).length > 1024 * 1024
       )
-        throw new RangeError('Ungültige Transkriptseite.');
+        throw new RangeError(operationText('operation.invalid_transcript_page'));
       numbers.add(page.page);
     }
   }
@@ -85,6 +86,6 @@ export function serializeTranscripts(inputs: readonly TranscriptImport[]): {
         ]),
       ].join('\n');
   if (encoder.encode(text).length > 10 * 1024 * 1024)
-    throw new RangeError('Transkriptexport ist zu groß.');
+    throw new RangeError(operationText('operation.the_transcript_export_is_too_large'));
   return { text, extended: !normalSafe };
 }

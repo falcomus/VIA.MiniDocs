@@ -1,3 +1,4 @@
+import { operationText, operationLanguage } from '../localization/operationText';
 import type { components } from '../../../../backend/contracts/fixture.generated';
 import { errorMessage, type ApiClient } from '../auth/api';
 import { autoAssignPending } from './autoAssignPending';
@@ -31,7 +32,7 @@ export async function assignImportedPending(
         signal,
       );
       if (data.nextCursor && cursors.has(data.nextCursor))
-        throw new Error('Ungültige Seitenfolge im Importeingang.');
+        throw new Error(operationText('operation.invalid_page_sequence_in_pending_imports'));
       for (const row of data.items) {
         if (signal.aborted) return results;
         const matchingIds = row.candidateDocumentIds.filter((id) => remaining.has(id));
@@ -56,10 +57,10 @@ export async function assignImportedPending(
     if (!signal.aborted) {
       reportFailure(failure);
       results.push({
-        name: 'Vorgemerkte Transkripte',
-        source: 'Importprüfung',
+        name: operationText('operation.pending_transcripts'),
+        source: operationText('operation.import_review'),
         status: 'failed',
-        reason: `Weitere Zuordnungen konnten nicht geprüft werden: ${errorMessage(failure)}`,
+        reason: operationText('operation.further_assignments_could_not_be_reviewed_detail', { detail: errorMessage(failure, operationLanguage()) }),
       });
     }
   }

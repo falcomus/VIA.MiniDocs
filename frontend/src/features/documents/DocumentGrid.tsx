@@ -1,4 +1,8 @@
+import { documentKindKey } from './documentKindLabel';
+import { formatUi } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { Highlight } from '../search/Highlight';
+import { topicDisplayName } from '../topics/topicDisplayName';
 import { topicPath } from '../topics/topicUtils';
 import { demoTags } from './tags';
 import { TagChips } from './TagChips';
@@ -22,11 +26,12 @@ export function DocumentGrid({
   workspace,
   documentDrag,
 }: DocumentItemsProps) {
+  const { t, language } = useLocale();
   return (
     <ul
       className={styles.grid}
       style={{ '--tile': `${workspace?.zoom ?? 190}px` } as React.CSSProperties}
-      aria-label="Kachelansicht"
+      aria-label={t('workspace.grid_view')}
     >
       {folders.map((folder) => (
         <li
@@ -54,7 +59,7 @@ export function DocumentGrid({
               <span className={styles.title}>{folder.name}</span>
               <span className={styles.sub}>
                 {folderCounts.get(folder.id) ?? 0}{' '}
-                {(folderCounts.get(folder.id) ?? 0) === 1 ? 'Dokument' : 'Dokumente'}
+                {(folderCounts.get(folder.id) ?? 0) === 1 ? t('workspace.document') : t('workspace.documents')}
               </span>
             </span>
           </button>
@@ -72,7 +77,7 @@ export function DocumentGrid({
             <label className={styles.check}>
               <input
                 type="checkbox"
-                aria-label={`${document.title} auswählen`}
+                aria-label={formatUi(t('workspace.select_document'), { name: document.title })}
                 checked={workspace?.selected.includes(document.id) ?? false}
                 disabled={!workspace}
                 onChange={() => workspace?.select(document.id, {}, true)}
@@ -96,16 +101,20 @@ export function DocumentGrid({
               />
             </div>
             <div className={styles.sub} title={document.fileName}>
-              <span>{formatDocumentDate(document.date)}</span>
+              <span>{formatDocumentDate(document.date, language)}</span>
               <span aria-hidden="true">·</span>
-              <span>{document.pages === null ? 'Seitenzahl unbekannt' : `${document.pages} S.`}</span>
+              <span>
+                {document.pages === null
+                  ? t('workspace.page_count_unknown')
+                  : formatUi(t('workspace.page_short'), { count: document.pages })}
+              </span>
               <span aria-hidden="true">·</span>
-              <span>{document.kind}</span>
+              <span>{t(documentKindKey(document.kind))}</span>
             </div>
             <div className={styles.sub}>
               <TranscriptStatus document={document} />
               {workspace?.results.get(document.id)?.hit && (
-                <span>Treffer S. {workspace.results.get(document.id)?.hit?.page}</span>
+                <span>{t('workspace.hit_p')}{' '}{workspace.results.get(document.id)?.hit?.page}</span>
               )}
             </div>
             {document.fileName && (!hasRedundantPdfFilename(document) || workspace?.searchActive) && (
@@ -119,7 +128,7 @@ export function DocumentGrid({
             {workspace?.searchActive && (
               <div className={styles.detail}>
                 {topicPath(topics, document.topicId)
-                  .map((topic) => topic.name)
+                  .map((topic) => topicDisplayName(topic, [document.topicId], language))
                   .join(' / ')}
               </div>
             )}

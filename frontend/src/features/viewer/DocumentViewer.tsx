@@ -1,7 +1,10 @@
+import { documentKindKey } from '../documents/documentKindLabel';
+import { formatUi, type MessageKey } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import { useViewerDownload } from './useViewerDownload';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DocumentSummary } from '../documents/document.types';
-import { metadataError, sameMetadata, type DocumentMetadataChange } from '../documents/documentMetadata';
+import { metadataErrorKey, sameMetadata, type DocumentMetadataChange } from '../documents/documentMetadata';
 import { MetadataEditor } from './MetadataEditor';
 import type { Topic } from '../topics/topic.types';
 import type { TagDefinition } from '../documents/tags';
@@ -57,6 +60,7 @@ export function DocumentViewer({
   readonly onMoveTopic: (id: string, topicId: string) => void;
   readonly onPdfPages?: (id: string, blob: Blob, pages: number) => void;
 }) {
+  const { t, language } = useLocale();
   const [id, setId] = useState(session.id);
   const metadata = documents.find((doc) => doc.id === id);
   const transcript = usePersistentTranscript(transcriptSource, id, metadata, onTranscriptChanged);
@@ -65,7 +69,7 @@ export function DocumentViewer({
   const transcriptBlocked = Boolean(transcriptSource && (transcript.dirty || transcript.busy));
   const [draft, setDraft] = useState<DocumentMetadataChange | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState('');
+  const [saveError, setSaveError] = useState<MessageKey | ''>('');
   type Destination = 'previous' | 'next' | 'close' | 'return' | 'tab';
   const [destination, setDestination] = useState<Destination | null>(null);
   const savingRef = useRef(false);
@@ -96,7 +100,7 @@ export function DocumentViewer({
     setPage(next);
     setNavigation((value) => value + 1);
   };
-  const [tabError, setTabError] = useState('');
+  const [tabError, setTabError] = useState<MessageKey | ''>('');
   const [split, setSplit] = useState(56);
   const [syncScroll, setSyncScroll] = useState(true);
   const body = useRef<HTMLDivElement>(null);
@@ -156,7 +160,7 @@ export function DocumentViewer({
       if (onReturnOverview) onReturnOverview();
       else window.location.assign(window.location.pathname);
     } else if (current && !openViewerTab(current.id, validPage, undefined, owner))
-      setTabError('Der Dokument-Tab konnte nicht geöffnet werden.');
+      setTabError('viewer.the_document_tab_could_not_be_opened');
   }
   function endEdit(next: Destination | null) {
     restoreMetadataFocus.current = !next;
@@ -173,11 +177,11 @@ export function DocumentViewer({
   async function saveMetadata() {
     if (!draft || !onSaveMetadata || savingRef.current || scope?.aborted) return;
     const fields = { ...draft.fields, title: draft.fields.title.trim() };
-    const problem = metadataError(fields);
+    const problem = metadataErrorKey(fields);
     if (problem) { setSaveError(problem); return; }
     if (!metadata || metadata.id !== draft.id || !sameMetadata(metadata, draft.expected) ||
         metadata.etag !== draft.etag) {
-      setSaveError('Der Dokumentstand hat sich geändert. Entwurf kopieren oder verwerfen und Bearbeitung neu öffnen.');
+      setSaveError('viewer.the_document_version_changed_copy_or_discard_your_draft_and_reopen_the_editor');
       return;
     }
     if (sameMetadata(fields, draft.expected)) { endEdit(destination); return; }
@@ -188,9 +192,9 @@ export function DocumentViewer({
       const confirmed = await onSaveMetadata({ ...draft, fields });
       if (scope?.aborted) return;
       if (confirmed) endEdit(destination);
-      else setSaveError('Speicherung nicht bestätigt. Entwurf bleibt erhalten. Vor erneutem Speichern den aktuellen Stand prüfen.');
+      else setSaveError('viewer.save_not_confirmed_your_draft_is_retained_check_the_current_version_before_saving_again');
     } catch {
-      if (!scope?.aborted) setSaveError('Speicherung nicht bestätigt. Entwurf bleibt erhalten.');
+      if (!scope?.aborted) setSaveError('viewer.save_not_confirmed_your_draft_is_retained');
     } finally {
       savingRef.current = false;
       if (!scope?.aborted) setSaving(false);
@@ -211,8 +215,8 @@ export function DocumentViewer({
   };
   walk(null, 0);
   const fileDetails = current
-    ? `${current.fileName ?? '—'} · ${current.kind} · ${
-        current.pages === null ? 'Seitenzahl unbekannt' : `${current.pages} Seiten`
+    ? `${current.fileName ?? '—'} · ${t(documentKindKey(current.kind))} · ${
+        current.pages === null ? t('workspace.page_count_unknown') : formatUi(t('viewer.pages_count'), { count: current.pages })
       }`
     : '';
   return (
@@ -257,13 +261,13 @@ export function DocumentViewer({
         }}
       >
         <header className={styles.header}>
-          <nav className={styles.documentNavigation} aria-label="Dokumentnavigation">
+          <nav className={styles.documentNavigation} aria-label={t('viewer.document_navigation')}>
             <button
               ref={previousDocument}
               className={styles.iconButton}
               type="button"
-              aria-label="Vorheriges Dokument"
-              title="Vorheriges Dokument"
+              aria-label={t('viewer.previous_document')}
+              title={t('viewer.previous_document')}
               disabled={blocked || index <= 0}
               onClick={() => requestNavigation('previous')}
             >
@@ -272,7 +276,7 @@ export function DocumentViewer({
             {index >= 0 && ids.length > 1 && (
               <span
                 className={styles.documentCounter}
-                aria-label={`Dokument ${index + 1} von ${ids.length}`}
+                aria-label={formatUi(t('viewer.document_counter'), { index: index + 1, count: ids.length })}
               >
                 {index + 1} / {ids.length}
               </span>
@@ -281,8 +285,8 @@ export function DocumentViewer({
               ref={nextDocument}
               className={styles.iconButton}
               type="button"
-              aria-label="Nächstes Dokument"
-              title="Nächstes Dokument"
+              aria-label={t('viewer.next_document')}
+              title={t('viewer.next_document')}
               disabled={blocked || index < 0 || index >= ids.length - 1}
               onClick={() => requestNavigation('next')}
             >
@@ -290,7 +294,7 @@ export function DocumentViewer({
             </button>
           </nav>
           <h1 id="viewer-title" title={current?.title}>
-            {current?.title ?? 'Dokument nicht gefunden'}
+            {current?.title ?? t('viewer.document_not_found')}
           </h1>
           <div className={styles.headerActions}>
             <button
@@ -299,25 +303,25 @@ export function DocumentViewer({
               disabled={!current?.fileName || pdfDownload.busy}
               onClick={() => void pdfDownload.download()}
             >
-              <Icon name="download" /> PDF herunterladen
+              <Icon name="download" />{' '}{t('viewer.download_pdf')}
             </button>
             {current && onClose && (
               <button
                 className={`${styles.actionButton} ${styles.newTabButton}`}
                 type="button"
                 disabled={blocked}
-                aria-label="In neuem Tab öffnen"
+                aria-label={t('workspace.open_in_new_tab')}
                 onClick={() => requestNavigation('tab')}
               >
-                <Icon name="external" /> Neuer Tab
+                <Icon name="external" />{' '}{t('viewer.new_tab')}
               </button>
             )}
             {onClose ? (
               <button
                 className={`${styles.iconButton} ${styles.closeButton}`}
                 type="button"
-                aria-label="Schließen"
-                title="Schließen (Esc)"
+                aria-label={t('common.close')}
+                title={t('viewer.close_escape')}
                 disabled={blocked}
                 onClick={() => requestNavigation('close')}
               >
@@ -330,7 +334,7 @@ export function DocumentViewer({
                 disabled={blocked}
                 onClick={() => requestNavigation('return')}
               >
-                Zur Dokumentübersicht
+                {t('viewer.back_to_document_overview')}
               </button>
             ) : (
               <a
@@ -343,15 +347,15 @@ export function DocumentViewer({
                   }
                 }}
               >
-                Zur Dokumentübersicht
+                {t('viewer.back_to_document_overview')}
               </a>
             )}
           </div>
         </header>
         {pdfDownload.error && <p role="alert">{pdfDownload.error}</p>}
-        {tabError && <p role="alert">{tabError}</p>}
+        {tabError && <p role="alert">{t(tabError)}</p>}
         {draft && <MetadataEditor fields={draft.fields} busy={saving}
-          error={saveError ? [saveError, metadataSaveError].filter(Boolean).join(' ') : ''}
+          error={saveError ? [t(saveError), metadataSaveError].filter(Boolean).join(' ') : ''}
           leaving={destination !== null}
           onChange={(fields) => { setDraft({ ...draft, fields }); setSaveError(''); }}
           onSave={() => void saveMetadata()}
@@ -360,16 +364,16 @@ export function DocumentViewer({
         {current ? (
           <>
             <div className={styles.meta}>
-              <span className={styles.metaLabel}>Datum</span>
-              <span className={styles.metaValue}>{formatDocumentDate(current.date)}</span>
+              <span className={styles.metaLabel}>{t('workspace.date')}</span>
+              <span className={styles.metaValue}>{formatDocumentDate(current.date, language)}</span>
               {onSaveMetadata && <button type="button" className={styles.actionButton}
                 ref={metadataButton} disabled={Boolean(draft) || blocked || metadataUnavailable}
                 onClick={() => {
                   const expected = { title: current.title, date: current.date };
                   setDraft({ id: current.id, etag: current.etag, expected, fields: expected });
-                }}>Titel und Datum bearbeiten</button>}
+                }}>{t('viewer.edit_title_and_date')}</button>}
               <label className={styles.metaLabel}>
-                Thema
+                {t('workspace.topic')}
                 <select
                   className={styles.topicSelect}
                   value={current.topicId}
@@ -379,16 +383,16 @@ export function DocumentViewer({
                   {topicOptions.map(({ topic, depth }) => (
                     <option key={topic.id} value={topic.id}>
                       {'\u00a0'.repeat(depth * 3)}
-                      {topic.name}
+                      {topic.systemKey === 'UNASSIGNED' ? t('workspace.unassigned') : topic.name}
                     </option>
                   ))}
                 </select>
               </label>
-              <span className={styles.metaLabel}>Tags</span>
+              <span className={styles.metaLabel}>{t('viewer.tags')}</span>
               <TagChips ids={current.tagIds} tags={tags} />
               <TranscriptStatus document={current} />
               {session.hits[id]?.term && startPage(current, session.hits[id]) === validPage && (
-                <span className={styles.searchHit}>Suchtreffer: {session.hits[id]?.term}</span>
+                <span className={styles.searchHit}>{formatUi(t('viewer.search_match_value'), { term: session.hits[id]?.term ?? '' })}</span>
               )}
               <span className={styles.fileInfo} title={fileDetails}>
                 {fileDetails}
@@ -396,8 +400,8 @@ export function DocumentViewer({
               {!onClose && !transcriptSource && (
                 <span className={styles.tabNotice}>
                   {owner
-                    ? 'Änderungen werden an die offene Dokumentübersicht übertragen; sie sind nicht dauerhaft gespeichert.'
-                    : 'Änderungen aus anderen Tabs werden nicht übernommen und sind nicht dauerhaft gespeichert.'}
+                    ? t('viewer.changes_are_sent_to_the_open_document_overview_they_are_not_saved_permanently')
+                    : t('viewer.changes_from_other_tabs_are_not_applied_and_are_not_saved_permanently')}
                 </span>
               )}
             </div>
@@ -411,7 +415,7 @@ export function DocumentViewer({
                 id="viewer-document-pane"
                 className={styles.pages}
                 tabIndex={0}
-                aria-label="Dokumentbereich"
+                aria-label={t('viewer.document_pane')}
                 onScroll={(event) => {
                   if (!syncScroll || source.kind !== 'demo' || !editor.current) return;
                   const origin = event.currentTarget;
@@ -423,14 +427,14 @@ export function DocumentViewer({
                       Math.max(0, target.scrollHeight - target.clientHeight);
                 }}
               >
-                <div className={styles.pageControls} role="toolbar" aria-label="Dokumentansicht">
+                <div className={styles.pageControls} role="toolbar" aria-label={t('viewer.document_view')}>
                   {(source.kind === 'demo' || source.blob || current?.demoUrl) && (
                     <div className={styles.zoomControls}>
                       <button
                         className={styles.toolbarButton}
                         type="button"
-                        aria-label="Verkleinern"
-                        title="Verkleinern"
+                        aria-label={t('viewer.zoom_out')}
+                        title={t('viewer.zoom_out')}
                         disabled={zoom <= 50}
                         onClick={() => setZoom((value) => Math.max(50, value - 10))}
                       >
@@ -439,7 +443,7 @@ export function DocumentViewer({
                       <input
                         className={styles.zoomSlider}
                         type="range"
-                        aria-label="Viewer-Zoom"
+                        aria-label={t('viewer.viewer_zoom')}
                         min="50"
                         max="200"
                         step="10"
@@ -449,8 +453,8 @@ export function DocumentViewer({
                       <button
                         className={styles.toolbarButton}
                         type="button"
-                        aria-label="Vergrößern"
-                        title="Vergrößern"
+                        aria-label={t('viewer.zoom_in')}
+                        title={t('viewer.zoom_in')}
                         disabled={zoom >= 200}
                         onClick={() => setZoom((value) => Math.min(200, value + 10))}
                       >
@@ -461,7 +465,7 @@ export function DocumentViewer({
                   )}
                   {current.pages === null ? (
                     <span className={styles.pageLoading}>
-                      PDF wird geladen; die Seitenzahl ist noch unbekannt.
+                      {t('viewer.loading_pdf_the_page_count_is_not_known_yet')}
                     </span>
                   ) : (
                     <div className={styles.pageNavigation}>
@@ -469,8 +473,8 @@ export function DocumentViewer({
                         ref={previousPage}
                         className={styles.toolbarButton}
                         type="button"
-                        aria-label="Vorherige Seite"
-                        title="Vorherige Seite"
+                        aria-label={t('viewer.previous_page')}
+                        title={t('viewer.previous_page')}
                         disabled={validPage <= 1}
                         onClick={() => {
                           if (validPage === 2) pendingFocus.current = nextPage;
@@ -480,10 +484,10 @@ export function DocumentViewer({
                         <Icon name="chevron" className={styles.previousIcon} />
                       </button>
                       <label className={styles.pagePicker}>
-                        Seite
+                        {t('viewer.page')}
                         <select
                           ref={pageSelect}
-                          aria-label="Seite"
+                          aria-label={t('viewer.page')}
                           value={validPage}
                           onChange={(event) => navigateToPage(Number(event.target.value))}
                         >
@@ -493,14 +497,14 @@ export function DocumentViewer({
                             </option>
                           ))}
                         </select>
-                        von {pages}
+                        {t('viewer.of')} {pages}
                       </label>
                       <button
                         ref={nextPage}
                         className={styles.toolbarButton}
                         type="button"
-                        aria-label="Nächste Seite"
-                        title="Nächste Seite"
+                        aria-label={t('viewer.next_page')}
+                        title={t('viewer.next_page')}
                         disabled={validPage >= pages}
                         onClick={() => {
                           if (validPage + 1 === pages) pendingFocus.current = previousPage;
@@ -531,7 +535,7 @@ export function DocumentViewer({
                 ref={splitter}
                 className={styles.splitter}
                 role="separator"
-                aria-label="Breite des Dokumentbereichs"
+                aria-label={t('viewer.document_pane_width')}
                 aria-controls="viewer-document-pane"
                 aria-orientation="vertical"
                 aria-valuemin={25}
@@ -617,23 +621,22 @@ export function DocumentViewer({
           </>
         ) : (
           <div>
-            <p role="alert">Das angeforderte Dokument ist nicht verfügbar.</p>
+            <p role="alert">{t('viewer.the_requested_document_is_unavailable')}</p>
             {transcriptBlocked && (
               <>
                 <p>
-                  Bitte sichere nicht bestätigte Entwürfe durch Kopieren, bevor du den Serverstand
-                  neu lädst.
+                  {t('viewer.copy_any_unconfirmed_drafts_before_reloading_the_server_version')}
                 </p>
                 {Array.from(transcript.drafts ?? [], ([number, text]) => (
                   <textarea
                     key={number}
-                    aria-label={`Nicht gespeicherter Entwurf Seite ${number}`}
+                    aria-label={formatUi(t('viewer.unsaved_draft_page'), { page: number })}
                     value={text}
                     readOnly
                   />
                 ))}
                 <button type="button" disabled={transcript.busy} onClick={transcript.reload}>
-                  Neu laden
+                  {t('workspace.reload')}
                 </button>
               </>
             )}

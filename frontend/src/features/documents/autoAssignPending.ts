@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 import type { components } from '../../../../backend/contracts/fixture.generated';
 import { ApiError, type ApiClient } from '../auth/api';
 import type { ImportOutcome } from './importResult';
@@ -20,11 +21,11 @@ export async function autoAssignPending(
     return {
       ...pending,
       reason: row.candidateDocumentIds.length
-        ? 'Mehrere mögliche PDFs. Bitte prüfe die Zuordnung.'
-        : 'Kein passendes PDF verfügbar.',
+        ? operationText('operation.several_possible_pdfs_review_the_assignment')
+        : operationText('operation.no_matching_pdf_available'),
     };
   if (row.status !== 'pending' || !version.test(row.etag))
-    return { ...pending, reason: 'Die Version des Imports ist nicht bestätigt.' };
+    return { ...pending, reason: operationText('operation.the_import_version_is_not_confirmed') };
   let writing = false;
   try {
     const { data: transcript, response } = await api.request<
@@ -41,8 +42,8 @@ export async function autoAssignPending(
       return {
         ...pending,
         reason: transcript.present
-          ? 'Das PDF enthält bereits ein Transkript.'
-          : 'Die Transkriptversion ist nicht bestätigt.',
+          ? operationText('operation.the_pdf_already_contains_a_transcript')
+          : operationText('operation.the_transcript_version_is_not_confirmed'),
       };
     signal.throwIfAborted();
     writing = true;
@@ -58,13 +59,13 @@ export async function autoAssignPending(
       assigned.pending.id !== row.id ||
       assigned.document.document.id !== target
     )
-      throw new Error('Die Zuordnung wurde nicht eindeutig bestätigt.');
+      throw new Error(operationText('operation.the_assignment_was_not_conclusively_confirmed'));
     return {
       ...pending,
       status: assigned.warnings.length ? 'warning' : 'success',
       reason: assigned.warnings.length
-        ? 'Zugeordnet. Einzelne Quellmetadaten wurden nicht übernommen.'
-        : 'Automatisch zugeordnet.',
+        ? operationText('operation.assigned_some_source_metadata_was_not_applied')
+        : operationText('operation.automatically_assigned'),
     };
   } catch (failure) {
     if (failure instanceof ApiError && (failure.status === 401 || failure.status === 403))
@@ -72,14 +73,14 @@ export async function autoAssignPending(
     if (failure instanceof ApiError && [400, 404, 409, 412, 428].includes(failure.status))
       return {
         ...pending,
-        reason: 'PDF, Zuordnung oder Version hat sich geändert. Bitte prüfe den Importeingang.',
+        reason: operationText('operation.the_pdf_assignment_or_version_has_changed_check_pending_imports'),
       };
     if (!writing)
-      return { ...pending, reason: 'Die Zuordnung konnte nicht geprüft werden.', stop: true };
+      return { ...pending, reason: operationText('operation.the_assignment_could_not_be_checked'), stop: true };
     return {
       ...pending,
       status: 'unconfirmed',
-      reason: 'Zuordnung unbestätigt. Bitte prüfe den Importeingang.',
+      reason: operationText('operation.assignment_unconfirmed_check_pending_imports'),
       stop: true,
     };
   }

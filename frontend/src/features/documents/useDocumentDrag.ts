@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import type { Topic } from '../topics/topic.types';
@@ -155,7 +156,7 @@ export function useDocumentDrag(
         transfer.getData('application/x-minidoc-topic') ||
         !canMoveDocuments(workspace.documents, topics, ids, id)
       ) {
-        workspace.setMessage('Dokumente können nicht dorthin verschoben werden.');
+        workspace.setMessage(operationText('operation.documents_cannot_be_moved_there'));
         return false;
       }
       // Hover feedback is not an authorization: a write may have started since dragover.

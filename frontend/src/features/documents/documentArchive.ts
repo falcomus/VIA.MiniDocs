@@ -1,3 +1,4 @@
+import { operationText, operationLanguage } from '../localization/operationText';
 import {
   ImportStructureError,
   importSkipReason,
@@ -62,7 +63,7 @@ export function archiveTargetId(
 let activeArchiveJob = false;
 
 async function withArchiveJob<T>(operation: () => Promise<T>): Promise<T> {
-  if (activeArchiveJob) throw new Error('Ein Archivvorgang läuft bereits.');
+  if (activeArchiveJob) throw new Error(operationText('operation.an_archive_operation_is_already_running'));
   activeArchiveJob = true;
   try {
     return await operation();
@@ -78,7 +79,7 @@ function abortIfNeeded(signal?: AbortSignal): void {
 function safeArchiveOutputName(fileName: string): string {
   const base = validateArchiveName(fileName);
   if (base !== fileName || !/\.pdf$/i.test(base) || isArchiveMetadataPath(base))
-    throw new RangeError('Der PDF-Dateiname kann nicht sicher archiviert werden.');
+    throw new RangeError(operationText('operation.the_pdf_filename_cannot_be_safely_archived'));
   return base;
 }
 
@@ -112,7 +113,7 @@ export function createDocumentArchive(
   return withArchiveJob(async () => {
     abortIfNeeded(signal);
     if (!sources.length || sources.length > archiveLimits.pdfs)
-      throw new RangeError('Die Auswahl enthält zu viele PDF-Dateien.');
+      throw new RangeError(operationText('operation.the_selection_contains_too_many_pdf_files'));
     const names = planExportNames(sources);
     const renames = sources.flatMap(({ fileName }, index) =>
       fileName === names[index] ? [] : [{ original: fileName, exported: names[index] }],
@@ -125,11 +126,11 @@ export function createDocumentArchive(
         source.pdfBytes < 0 ||
         source.pdfBytes > archiveLimits.pdfBytes
       )
-        throw new RangeError(`${source.fileName}: Ungültige PDF-Größe oder mehr als 25 MiB.`);
+        throw new RangeError(operationText('operation.name_invalid_pdf_size_or_larger_than_25_mib', { name: source.fileName }));
       knownBytes += source.pdfBytes;
     }
     if (knownBytes > archiveLimits.zipBytes)
-      throw new RangeError('Das ZIP-Archiv überschreitet 100 MiB.');
+      throw new RangeError(operationText('operation.the_zip_archive_exceeds_100_mib'));
 
     const transcriptInputs: TranscriptImport[] = [];
     const encoder = new TextEncoder();
@@ -143,7 +144,7 @@ export function createDocumentArchive(
         abortIfNeeded(signal);
         outputBytes += chunk.byteLength;
         if (outputBytes > archiveLimits.zipBytes)
-          throw new RangeError('Das ZIP-Archiv überschreitet 100 MiB.');
+          throw new RangeError(operationText('operation.the_zip_archive_exceeds_100_mib'));
         chunks.push(chunk.slice().buffer as ArrayBuffer);
       },
     });
@@ -158,12 +159,12 @@ export function createDocumentArchive(
           archiveLimits.uncompressedBytes - totalBytes,
         );
         if (remaining <= 0 || (source.pdfBytes !== undefined && source.pdfBytes > remaining))
-          throw new RangeError('Das ZIP-Archiv überschreitet die Gesamtgrößengrenze.');
+          throw new RangeError(operationText('operation.the_zip_archive_exceeds_the_total_size_limit'));
         const { pdf, transcript } = await source.read(remaining);
         abortIfNeeded(signal);
         const fileName = names[index];
         if (pdf.size > remaining)
-          throw new RangeError(`${fileName}: Die PDF-Datei überschreitet das verbleibende Limit.`);
+          throw new RangeError(operationText('operation.name_the_pdf_exceeds_the_remaining_limit', { name: fileName }));
         totalBytes += pdf.size;
         if (transcript) {
           const values = [fileName, ...Object.values(transcript.meta)];
@@ -173,13 +174,13 @@ export function createDocumentArchive(
           for (const page of transcript.pages) {
             transcriptPages++;
             const size = encoder.encode(page.text).byteLength;
-            if (size > archiveLimits.pageBytes) throw new RangeError('Transkriptseite zu groß.');
+            if (size > archiveLimits.pageBytes) throw new RangeError(operationText('operation.transcript_page_too_large'));
             transcriptBytes += size;
             if (transcriptPages > archiveLimits.pages || transcriptBytes > archiveLimits.textBytes)
-              throw new RangeError('Der Transkriptexport überschreitet die Gesamtgrenze.');
+              throw new RangeError(operationText('operation.the_transcript_export_exceeds_the_total_limit'));
           }
           if (transcriptBytes > archiveLimits.textBytes)
-            throw new RangeError('Der Transkriptexport überschreitet 10 MiB.');
+            throw new RangeError(operationText('operation.the_transcript_export_exceeds_10_mib'));
           transcriptInputs.push({ ...transcript, fileName });
         }
         await writer.add(fileName, new BlobReader(pdf), { level: 0, signal });
@@ -191,7 +192,7 @@ export function createDocumentArchive(
         totalBytes + transcriptBlob.size > archiveLimits.uncompressedBytes ||
         outputBytes + transcriptBlob.size > archiveLimits.zipBytes
       )
-        throw new RangeError('Das ZIP-Archiv überschreitet die Gesamtgrößengrenze.');
+        throw new RangeError(operationText('operation.the_zip_archive_exceeds_the_total_size_limit'));
       await writer.add('Transkripte.md', new BlobReader(transcriptBlob), { level: 0, signal });
       await writer.close();
       abortIfNeeded(signal);
@@ -206,7 +207,7 @@ export function createDocumentArchive(
 function fileEntry(entry: Entry): FileEntry {
   const candidate = entry as FileEntry;
   if (typeof candidate.getData !== 'function')
-    throw new Error('ZIP-Eintrag kann nicht sicher geprüft werden.');
+    throw new Error(operationText('operation.the_zip_entry_cannot_be_safely_validated'));
   return candidate;
 }
 
@@ -219,21 +220,21 @@ function validateEntry(entry: Entry): { readonly baseName: string; readonly skip
   const baseName = validateArchiveName(entry.filename);
   if (entry.symlink || entry.encrypted || entry.diskNumberStart !== 0)
     throw new RangeError(
-      'Verschlüsselte, verknüpfte oder mehrteilige ZIP-Einträge sind nicht zulässig.',
+      operationText('operation.encrypted_linked_or_multipart_zip_entries_are_not_allowed'),
     );
   if (entry.compressionMethod !== 0 && entry.compressionMethod !== 8)
-    throw new RangeError('Die ZIP-Datei verwendet ein nicht unterstütztes Kompressionsverfahren.');
+    throw new RangeError(operationText('operation.the_zip_file_uses_an_unsupported_compression_method'));
   if (
     !Number.isSafeInteger(entry.compressedSize) ||
     !Number.isSafeInteger(entry.uncompressedSize) ||
     entry.compressedSize < 0 ||
     entry.uncompressedSize < 0
   )
-    throw new RangeError('Ein ZIP-Eintrag überschreitet ein Sicherheitslimit.');
+    throw new RangeError(operationText('operation.a_zip_entry_exceeds_a_safety_limit'));
   if (compressionRatio(entry) > archiveLimits.compressionRatio)
-    throw new RangeError('Ein ZIP-Eintrag überschreitet das Kompressionsverhältnis.');
+    throw new RangeError(operationText('operation.a_zip_entry_exceeds_the_compression_ratio_limit'));
   if (entry.directory && (entry.uncompressedSize !== 0 || entry.compressedSize !== 0))
-    throw new RangeError('Ein ZIP-Verzeichnis enthält unerwartete Daten.');
+    throw new RangeError(operationText('operation.a_zip_directory_contains_unexpected_data'));
   return { baseName, skipped: isArchiveMetadataPath(entry.filename) };
 }
 
@@ -247,7 +248,7 @@ async function verifyLocalHeader(entry: Entry, signal: AbortSignal): Promise<voi
     signal,
   });
   if (entry.warnings?.length)
-    throw new RangeError('Ein ZIP-Eintrag besitzt einen widersprüchlichen lokalen Header.');
+    throw new RangeError(operationText('operation.a_zip_entry_has_an_inconsistent_local_header'));
 }
 
 async function extractEntry(entry: Entry, signal: AbortSignal): Promise<Blob> {
@@ -258,7 +259,7 @@ async function extractEntry(entry: Entry, signal: AbortSignal): Promise<Blob> {
       abortIfNeeded(signal);
       bytes += chunk.byteLength;
       if (bytes > entry.uncompressedSize)
-        throw new RangeError('Ein ZIP-Eintrag überschreitet seine deklarierte Größe.');
+        throw new RangeError(operationText('operation.a_zip_entry_exceeds_its_declared_size'));
       chunks.push(chunk.slice().buffer as ArrayBuffer);
     },
   });
@@ -271,7 +272,7 @@ async function extractEntry(entry: Entry, signal: AbortSignal): Promise<Blob> {
     signal,
   });
   if (bytes !== entry.uncompressedSize || entry.warnings?.length)
-    throw new RangeError('ZIP-Eintrag ist unvollständig oder fehlerhaft.');
+    throw new RangeError(operationText('operation.the_zip_entry_is_incomplete_or_invalid'));
   return new Blob(chunks);
 }
 
@@ -284,13 +285,13 @@ export function expandDocumentArchives(
   return withArchiveJob(async () => {
     abortIfNeeded(signal);
     if (inputFiles.length > archiveLimits.entries)
-      throw new RangeError('Der Import überschreitet die Dateigrenze.');
+      throw new RangeError(operationText('operation.the_import_exceeds_the_file_count_limit'));
     let packedBytes = 0;
     for (const file of inputFiles) {
       if (!/\.zip$/i.test(file.name)) continue;
       packedBytes += file.size;
       if (!file.size || packedBytes > archiveLimits.zipBytes)
-        throw new RangeError('Die ZIP-Archive überschreiten zusammen 100 MiB oder sind leer.');
+        throw new RangeError(operationText('operation.the_zip_archives_exceed_100_mib_in_total_or_are_empty'));
     }
     const origins = new Map<File, { source: string; name: string }>();
     const archiveMembers = new Map<File, File>();
@@ -309,10 +310,10 @@ export function expandDocumentArchives(
       for (const item of parsed) {
         const baseName = validateArchiveName(item.fileName);
         if (baseName !== item.fileName || !/\.pdf$/i.test(baseName))
-          throw new RangeError('Ungültiger PDF-Dateiname im Transkript.');
+          throw new RangeError(operationText('operation.invalid_pdf_filename_in_the_transcript'));
         const key = archiveNameKey(item.fileName);
         if (transcriptNames.has(key))
-          throw new RangeError('Mehrere Transkriptdateien verweisen auf denselben PDF-Dateinamen.');
+          throw new RangeError(operationText('operation.several_transcript_files_reference_the_same_pdf_filename'));
         transcriptNames.add(key);
       }
     };
@@ -324,20 +325,20 @@ export function expandDocumentArchives(
       countsBytes = true,
     ) => {
       const key = archiveNameKey(file.name);
-      if (outputNames.has(key)) throw new RangeError('Der Import enthält doppelte Dateinamen.');
+      if (outputNames.has(key)) throw new RangeError(operationText('operation.the_import_contains_duplicate_filenames'));
       outputNames.add(key);
       if (countsBytes) totalUncompressed += file.size;
       if (countsEntry) entryCount++;
       if (entryCount > archiveLimits.entries || totalUncompressed > archiveLimits.uncompressedBytes)
-        throw new RangeError('Der Import überschreitet die Datei- oder Gesamtgrößengrenze.');
+        throw new RangeError(operationText('operation.the_import_exceeds_the_file_or_total_size_limit'));
       if (kind === 'pdf') {
         if (++pdfCount > archiveLimits.pdfs || file.size > archiveLimits.pdfBytes)
-          throw new RangeError('Der Import überschreitet die PDF-Dateigrenze.');
+          throw new RangeError(operationText('operation.the_import_exceeds_the_pdf_file_count_limit'));
         pdfs.push(file);
       } else {
         if (countsBytes) totalTranscriptBytes += file.size;
         if (totalTranscriptBytes > archiveLimits.textBytes)
-          throw new RangeError('Transkripte überschreiten zusammen 10 MiB.');
+          throw new RangeError(operationText('operation.the_transcripts_exceed_10_mib_in_total'));
         transcripts.push(file);
       }
     };
@@ -373,63 +374,63 @@ export function expandDocumentArchives(
           })) {
             abortIfNeeded(signal);
             if (++entryCount > archiveLimits.entries)
-              throw new RangeError('Der Import überschreitet die Dateigrenze.');
+              throw new RangeError(operationText('operation.the_import_exceeds_the_file_count_limit'));
             const { baseName, skipped } = validateEntry(entry);
             if (reporting) discovered.add(entry.filename);
             const normalizedPath = archiveNameKey(entry.filename);
             if (paths.has(normalizedPath))
-              throw new RangeError('Das ZIP-Archiv enthält doppelte Pfade.');
+              throw new RangeError(operationText('operation.the_zip_archive_contains_duplicate_paths'));
             paths.add(normalizedPath);
             archiveCompressedBytes += entry.compressedSize;
             archiveUncompressedBytes += entry.uncompressedSize;
             if (archiveCompressedBytes > archiveLimits.zipBytes)
-              throw new RangeError('Die komprimierten ZIP-Einträge überschreiten 100 MiB.');
+              throw new RangeError(operationText('operation.the_compressed_zip_entries_exceed_100_mib'));
             if (archiveUncompressedBytes + totalUncompressed > archiveLimits.uncompressedBytes)
-              throw new RangeError('Der Import überschreitet 200 MiB entpackte Daten.');
+              throw new RangeError(operationText('operation.the_import_exceeds_200_mib_of_uncompressed_data'));
             const segments = normalizedPath.split('/').filter(Boolean);
             for (let index = 1; index < segments.length; index++) {
               if (pathKinds.get(segments.slice(0, index).join('/')) === false)
-                throw new RangeError('Ein ZIP-Dateipfad kollidiert mit einem Verzeichnis.');
+                throw new RangeError(operationText('operation.a_zip_file_path_conflicts_with_a_directory'));
             }
             const pathKey = normalizedPath.replace(/\/$/, '');
             const existingKind = pathKinds.get(pathKey);
             if (existingKind !== undefined && existingKind !== entry.directory)
               throw new RangeError(
-                'Ein ZIP-Pfad wird zugleich als Datei und Verzeichnis verwendet.',
+                operationText('operation.a_zip_path_is_used_as_both_a_file_and_a_directory'),
               );
             if (
               !entry.directory &&
               [...pathKinds.keys()].some((path) => path.startsWith(`${pathKey}/`))
             )
-              throw new RangeError('Ein ZIP-Dateipfad enthält bereits ein Unterverzeichnis.');
+              throw new RangeError(operationText('operation.a_zip_file_path_already_contains_a_subdirectory'));
             pathKinds.set(pathKey, entry.directory);
             if (entry.directory) {
               planned.push({ entry, name: baseName, skipped: true });
               continue;
             }
             if (!skipped && /\.zip$/i.test(baseName))
-              throw new RangeError('Verschachtelte ZIP-Archive sind nicht zulässig.');
+              throw new RangeError(operationText('operation.nested_zip_archives_are_not_allowed'));
             const normalizedBase = archiveNameKey(baseName);
             if (!skipped) {
               if (baseNames.has(normalizedBase))
-                throw new RangeError('Das ZIP-Archiv enthält doppelte Dateinamen.');
+                throw new RangeError(operationText('operation.the_zip_archive_contains_duplicate_filenames'));
               baseNames.add(normalizedBase);
               if (/\.pdf$/i.test(baseName)) {
                 if (
                   entry.uncompressedSize > archiveLimits.pdfBytes ||
                   ++archivePdfCount + pdfCount > archiveLimits.pdfs
                 )
-                  throw new RangeError('Der Import überschreitet die PDF-Dateigrenze.');
+                  throw new RangeError(operationText('operation.the_import_exceeds_the_pdf_file_count_limit'));
               } else if (/\.(md|markdown|txt)$/i.test(baseName)) {
                 if (entry.uncompressedSize > archiveLimits.textBytes)
-                  throw new RangeError('Ein Transkript überschreitet 10 MiB.');
+                  throw new RangeError(operationText('operation.a_transcript_exceeds_10_mib'));
                 archiveTranscriptBytes += entry.uncompressedSize;
                 archiveTranscriptCount++;
                 if (archiveTranscriptBytes + totalTranscriptBytes > archiveLimits.textBytes)
-                  throw new RangeError('Transkripte überschreiten zusammen 10 MiB.');
+                  throw new RangeError(operationText('operation.the_transcripts_exceed_10_mib_in_total'));
               } else {
                 if (!reporting)
-                  throw new RangeError(`Nicht unterstützter ZIP-Eintrag: ${baseName}`);
+                  throw new RangeError(operationText('operation.unsupported_zip_entry_name', { name: baseName }));
               }
             }
             planned.push({ entry, name: baseName, skipped });
@@ -440,7 +441,7 @@ export function expandDocumentArchives(
             reader.prependedData?.byteLength ||
             reader.appendedData?.byteLength
           )
-            throw new RangeError('Das ZIP-Archiv ist leer oder strukturell nicht eindeutig.');
+            throw new RangeError(operationText('operation.the_zip_archive_is_empty_or_structurally_ambiguous'));
           // Validate every local header and its overlap before extracting any content.
           for (const { entry } of planned) await verifyLocalHeader(entry, signal);
           const extracted: { readonly name: string; readonly path: string; readonly blob: Blob }[] =
@@ -459,10 +460,10 @@ export function expandDocumentArchives(
                   name: item.entry.filename,
                   status: 'skipped',
                   reason: item.entry.directory
-                    ? 'Verzeichnis.'
+                    ? operationText('operation.directory')
                     : item.skipped
-                      ? 'macOS-Metadaten.'
-                      : importSkipReason(item.name),
+                      ? operationText('operation.macos_metadata')
+                      : importSkipReason(item.name, operationLanguage()),
                 });
               continue;
             }
@@ -476,7 +477,7 @@ export function expandDocumentArchives(
                   source: file.name,
                   name: item.path,
                   status: 'skipped',
-                  reason: 'Leere Begleitdatei.',
+                  reason: operationText('operation.empty_companion_file'),
                 });
               continue;
             }
@@ -491,7 +492,7 @@ export function expandDocumentArchives(
               source: file.name,
               name: file.name,
               status: 'success',
-              reason: 'ZIP-Struktur geprüft. Dateiergebnisse stehen bei den Einträgen.',
+              reason: operationText('operation.zip_structure_checked_see_the_entries_for_file_results'),
             });
           totalUncompressed += archiveUncompressedBytes;
           totalTranscriptBytes += archiveTranscriptBytes;
@@ -512,9 +513,9 @@ export function expandDocumentArchives(
                 }),
             );
             if (totalPages > archiveLimits.pages)
-              throw new RangeError('Der Import enthält mehr als 10.000 Transkriptseiten.');
+              throw new RangeError(operationText('operation.the_import_contains_more_than_10_000_transcript_pages'));
             if (texts.length && texts.flat().length === 0)
-              throw new RangeError('Das Transkriptarchiv enthält keine lesbaren Transkriptblöcke.');
+              throw new RangeError(operationText('operation.the_transcript_archive_contains_no_readable_transcript_blocks'));
           }
         } catch (failure) {
           if (!reporting || signal.aborted) throw failure;
@@ -536,40 +537,40 @@ export function expandDocumentArchives(
         }
       } else if (/\.pdf$/i.test(file.name)) {
         if (file.size > archiveLimits.pdfBytes)
-          throw new RangeError(`${file.name}: PDF größer als 25 MiB.`);
+          throw new RangeError(operationText('operation.name_pdf_larger_than_25_mib', { name: file.name }));
         append(file, 'pdf');
       } else if (isTranscriptFile(file)) {
         if (file.size > archiveLimits.textBytes)
-          throw new RangeError(`${file.name}: Transkript größer als 10 MiB.`);
+          throw new RangeError(operationText('operation.name_transcript_larger_than_10_mib', { name: file.name }));
         if (!reporting) {
           const parsed = await readTranscriptFile(file);
           countTranscriptBlocks(parsed);
           totalPages += parsed.reduce((sum, block) => sum + block.pages.length, 0);
         }
         if (totalPages > archiveLimits.pages)
-          throw new RangeError('Der Import enthält zu viele Transkriptseiten.');
+          throw new RangeError(operationText('operation.the_import_contains_too_many_transcript_pages'));
         append(file, 'transcript');
       } else if (reporting) {
         if (
           ++entryCount > archiveLimits.entries ||
           (totalUncompressed += file.size) > archiveLimits.uncompressedBytes
         )
-          throw new RangeError('Der Import überschreitet die Datei- oder Gesamtgrößengrenze.');
+          throw new RangeError(operationText('operation.the_import_exceeds_the_file_or_total_size_limit'));
         results.push({
           source: file.name,
           name: file.name,
           status: 'skipped',
           reason: isArchiveMetadataPath(file.name)
-            ? 'macOS-Metadaten.'
-            : importSkipReason(file.name),
+            ? operationText('operation.macos_metadata')
+            : importSkipReason(file.name, operationLanguage()),
         });
       } else {
-        throw new RangeError(`${file.name}: Nur PDF-, Text- und ZIP-Dateien werden unterstützt.`);
+        throw new RangeError(operationText('operation.name_only_pdf_text_and_zip_files_are_supported', { name: file.name }));
       }
     }
     abortIfNeeded(signal);
     if (!reporting && !pdfs.length && !transcripts.length)
-      throw new RangeError('Der Import enthält keine unterstützten PDF- oder Transkriptdateien.');
+      throw new RangeError(operationText('operation.the_import_contains_no_supported_pdf_or_transcript_files'));
     return reporting
       ? { pdfs, transcripts, origins, archiveMembers, results }
       : { pdfs, transcripts };

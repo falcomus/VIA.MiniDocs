@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 import { ApiError } from '../auth/api';
 import type { ApiClient } from '../auth/api';
 import type { components } from '../../../../backend/contracts/fixture.generated';
@@ -30,7 +31,7 @@ function read(): PendingUpload | null {
     !uuid.test(value.requestId) ||
     ('evidence' in value && value.evidence !== 'not_sent' && value.evidence !== 'observed')
   )
-    throw new Error('Ungültiger lokaler Upload-Kontext.');
+    throw new Error(operationText('operation.invalid_local_upload_context'));
   return {
     scope: value.scope,
     requestId: value.requestId,
@@ -62,7 +63,7 @@ export function pendingUpload(scope: string): string | null {
 }
 
 export function rememberUpload(scope: string, requestId: string) {
-  if (pendingUpload(scope)) throw new Error('Ein Upload muss zuerst geklärt werden.');
+  if (pendingUpload(scope)) throw new Error(operationText('operation.an_upload_must_be_resolved_first'));
   sessionStorage.setItem(storageKey, JSON.stringify({ scope, requestId }));
 }
 
@@ -100,7 +101,7 @@ export async function discoverUpload(api: ApiClient, signal: AbortSignal): Promi
   signal.throwIfAborted();
   if (data?.requestId === null) return null;
   if (typeof data?.requestId !== 'string' || !uuid.test(data.requestId))
-    throw new Error('Ungültiger Upload-Recovery-Status.');
+    throw new Error(operationText('operation.invalid_upload_recovery_status'));
   return data.requestId;
 }
 
@@ -153,13 +154,13 @@ export async function inspectUpload(
         undefined,
         AbortSignal.any([signal, AbortSignal.timeout(15000)]),
       );
-      if (data.requestId !== requestId) throw new Error('Upload-Status stimmt nicht überein.');
+      if (data.requestId !== requestId) throw new Error(operationText('operation.upload_status_does_not_match'));
       signal.throwIfAborted();
       onObserved?.();
       latest = data;
       if (isTerminalUpload(data) || data.state === 'unknown') return data;
       if (!['prepared', 'in_flight', 'remote_known'].includes(data.state))
-        throw new Error('Unbekannter Upload-Status.');
+        throw new Error(operationText('operation.unknown_upload_status'));
       delay = retryDelay(response.headers.get('Retry-After'));
     } catch (failure) {
       if (

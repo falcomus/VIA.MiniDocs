@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readDocumentPdf } from '../documents/documentArchiveDownload';
 import type { DocumentSummary } from '../documents/document.types';
@@ -62,7 +63,7 @@ export function useViewerDownload(document: DocumentSummary | undefined, scope?:
       link.download = document.fileName;
       link.click();
     } catch (failure) {
-      error = failure instanceof Error ? failure.message : 'PDF-Download fehlgeschlagen.';
+      error = failure instanceof Error ? failure.message : operationText('operation.pdf_download_failed');
     } finally {
       if (active.current === lifetime) {
         lifetime.controller = null;

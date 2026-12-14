@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 import type { components } from '../../../../backend/contracts/fixture.generated';
 import type { ApiClient } from '../auth/api';
 import { createDemoPdf } from './demoPdfExport';
@@ -26,7 +27,7 @@ function exportMetadata(
     names.length !== (document.tagIds?.length ?? 0) ||
     names.some((name) => !name || name !== name.trim() || /[,;]/.test(name))
   )
-    throw new Error('Die Tags können nicht verlustfrei als Transkriptmetadaten exportiert werden.');
+    throw new Error(operationText('operation.the_tags_cannot_be_exported_as_transcript_metadata_without_loss'));
   return {
     date: document.date,
     topic: topics.find((topic) => topic.id === document.topicId)?.systemKey
@@ -48,10 +49,10 @@ export async function readDocumentPdf(
   signal.throwIfAborted();
   const limit = Math.min(maxPdfBytes, archiveLimits.pdfBytes);
   if (!Number.isSafeInteger(limit) || limit <= 0)
-    throw new RangeError('Das verbleibende PDF-Größenlimit ist erschöpft.');
+    throw new RangeError(operationText('operation.the_remaining_pdf_size_limit_has_been_reached'));
   const checkSize = (size: number) => {
     if (size > limit)
-      throw new RangeError('PDF-Datei überschreitet das zulässige Größenlimit (maximal 25 MiB).');
+      throw new RangeError(operationText('operation.the_pdf_exceeds_the_allowed_size_limit_maximum_25_mib'));
   };
   if (document.source?.kind === 'pdf') {
     checkSize(document.source.blob.size);
@@ -65,7 +66,7 @@ export async function readDocumentPdf(
       window.location.origin,
     );
     if (url.origin !== window.location.origin || !url.pathname.startsWith('/'))
-      throw new Error('Die PDF-Quelle ist keine lokale MiniDocs-Adresse.');
+      throw new Error(operationText('operation.the_pdf_source_is_not_a_local_minidocs_address'));
     const response = await fetch(url, {
       credentials: 'same-origin',
       cache: 'no-store',
@@ -76,15 +77,15 @@ export async function readDocumentPdf(
     const body = response.body;
     try {
       if (!response.ok || response.status !== 200)
-        throw new Error(`${document.fileName ?? 'Dokument'}: PDF-Download fehlgeschlagen.`);
+        throw new Error(operationText('operation.name_pdf_download_failed', { name: document.fileName ?? operationText('operation.document') }));
       if (!/^application\/pdf(?:\s*;|$)/i.test(response.headers.get('content-type') ?? ''))
-        throw new Error('Die Antwort ist keine PDF-Datei.');
+        throw new Error(operationText('operation.the_response_is_not_a_pdf_file'));
       if (declared !== null) {
         if (!/^\d+$/.test(declared) || !Number.isSafeInteger(Number(declared)))
-          throw new RangeError('Ungültige deklarierte PDF-Größe.');
+          throw new RangeError(operationText('operation.invalid_declared_pdf_size'));
         checkSize(Number(declared));
       }
-      if (!body) throw new Error('Der PDF-Datenstrom fehlt.');
+      if (!body) throw new Error(operationText('operation.the_pdf_data_stream_is_missing'));
       signal.throwIfAborted();
     } catch (failure) {
       await body?.cancel().catch(() => undefined);
@@ -115,7 +116,7 @@ export async function readDocumentPdf(
     signal.throwIfAborted();
     const encoding = response.headers.get('content-encoding');
     if (declared !== null && (!encoding || encoding === 'identity') && size !== Number(declared))
-      throw new Error('Die tatsächliche PDF-Größe stimmt nicht mit der Antwort überein.');
+      throw new Error(operationText('operation.the_actual_pdf_size_does_not_match_the_response'));
     return new Blob(chunks, { type: 'application/pdf' });
   }
   if (document.demoInk) {
@@ -125,7 +126,7 @@ export async function readDocumentPdf(
     signal.throwIfAborted();
     return pdf;
   }
-  throw new Error(`${document.fileName ?? 'Dokument'}: Keine exportierbare PDF-Quelle verfügbar.`);
+  throw new Error(operationText('operation.name_no_exportable_pdf_source_available', { name: document.fileName ?? operationText('operation.document') }));
 }
 
 /** Plans sources without fetching bytes; the ZIP writer calls each source once, sequentially. */
@@ -142,7 +143,7 @@ export function prepareArchiveExportSources(
     .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
     .map((document) => {
       const fileName = document.fileName;
-      if (!fileName) throw new Error('Für ein Dokument fehlt der Dateiname.');
+      if (!fileName) throw new Error(operationText('operation.a_document_has_no_filename'));
       return {
         fileName,
         pdfBytes: document.source?.blob.size ?? document.sizeBytes,
@@ -160,11 +161,11 @@ export function prepareArchiveExportSources(
             );
             const etag = response.headers.get('ETag');
             if (!etag || !/^"[^"]+"$/.test(etag))
-              throw new Error(`${fileName}: Die Transkriptversion ist nicht bestätigt.`);
+              throw new Error(operationText('operation.name_the_transcript_version_is_not_confirmed', { name: fileName }));
             if (data.present && !data.pages.length)
-              throw new Error(`${fileName}: Das Transkript ist unvollständig.`);
+              throw new Error(operationText('operation.name_the_transcript_is_incomplete', { name: fileName }));
             if (!data.present && data.pages.length)
-              throw new Error(`${fileName}: Transkriptstatus und Seiten widersprechen sich.`);
+              throw new Error(operationText('operation.name_transcript_status_and_pages_are_inconsistent', { name: fileName }));
             if (data.present)
               transcript = {
                 fileName,

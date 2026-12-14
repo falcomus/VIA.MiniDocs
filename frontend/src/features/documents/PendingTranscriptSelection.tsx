@@ -1,3 +1,5 @@
+import { formatUi } from '../localization/messages';
+import { useLocale } from '../localization/useLocale';
 import styles from './PendingTranscriptDialog.module.css';
 
 interface SelectionRow {
@@ -21,29 +23,30 @@ export function PendingTranscriptSelection({
   onReview: () => void;
   onDiscard: () => void;
 }) {
+  const { t } = useLocale();
   if (!rows.length) return null;
   const canReview = rows.some((row) => selected.includes(row.id) && row.hasCandidates);
   return (
     <div className={styles.selection}>
       <div className={styles.toolbar}>
         <strong>
-          {rows.length === 1 ? '1 wartendes Transkript' : `${rows.length} wartende Transkripte`}
+          {rows.length === 1 ? t('imports.one_pending') : formatUi(t('imports.many_pending'), { count: rows.length })}
         </strong>
-        <span>{selected.length} ausgewählt</span>
+        <span>{formatUi(t('imports.selection_count'), { count: selected.length })}</span>
         <button type="button" onClick={() => onChange(rows.map((row) => row.id))}>
-          Alle auswählen
+          {t('workspace.select_all')}
         </button>
         <button type="button" disabled={!selected.length} onClick={() => onChange([])}>
-          Auswahl aufheben
+          {t('workspace.clear_selection')}
         </button>
       </div>
-      <ul className={styles.pendingList} aria-label="Wartende Transkripte">
+      <ul className={styles.pendingList} aria-label={t('imports.pending_transcripts')}>
         {rows.map((row) => (
           <li key={row.id}>
             <label className={styles.pendingRow} data-selected={selected.includes(row.id)}>
               <input
                 type="checkbox"
-                aria-label={`Auswählen: ${row.name}`}
+                aria-label={formatUi(t('imports.select_import_name'), { name: row.name })}
                 checked={selected.includes(row.id)}
                 onChange={(event) =>
                   onChange(
@@ -63,7 +66,7 @@ export function PendingTranscriptSelection({
       </ul>
       <div className={styles.toolbar}>
         <button type="button" className={styles.primary} disabled={!canReview} onClick={onReview}>
-          Sichere Auswahl zuordnen
+          {t('imports.assign_safe_selection')}
         </button>
         <button
           type="button"
@@ -71,12 +74,12 @@ export function PendingTranscriptSelection({
           disabled={!selected.length}
           onClick={onDiscard}
         >
-          Auswahl verwerfen …
+          {t('imports.discard_selection')}
         </button>
       </div>
       {selected.length > 0 && !canReview && (
         <p className={styles.hint}>
-          Kein passendes PDF in der Auswahl. Die Importe bleiben erhalten.
+          {t('imports.no_matching_pdf_in_the_selection_the_imports_are_retained')}
         </p>
       )}
     </div>

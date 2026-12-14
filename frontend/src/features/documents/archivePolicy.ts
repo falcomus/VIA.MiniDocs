@@ -1,3 +1,4 @@
+import { operationText } from '../localization/operationText';
 export const archiveLimits = {
   zipBytes: 100 * 1024 * 1024,
   uncompressedBytes: 200 * 1024 * 1024,
@@ -28,9 +29,9 @@ export function validateArchiveName(name: string): string {
     hasUnpairedSurrogate(name) ||
     names.some((segment) => !segment || segment === '.' || segment === '..')
   )
-    throw new RangeError('Der ZIP-Dateiname ist ungültig oder unsicher.');
+    throw new RangeError(operationText('operation.the_zip_filename_is_invalid_or_unsafe'));
   const baseName = names.at(-1);
-  if (!baseName) throw new RangeError('Der ZIP-Dateiname ist ungültig.');
+  if (!baseName) throw new RangeError(operationText('operation.the_zip_filename_is_invalid'));
   return baseName;
 }
 
